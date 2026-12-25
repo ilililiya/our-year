@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { COUPON } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
+import { triggerRevealHaptic, triggerScratchHaptic } from '../utils/haptics.js';
 
 export default function ScratchCoupon() {
   const containerRef = useRef(null);
@@ -73,7 +74,6 @@ export default function ScratchCoupon() {
     const img = ctx.getImageData(0, 0, width, height).data;
     let cleared = 0;
     let total = 0;
-    // Сэмплируем каждый 16-й пиксель для мгновенного расчёта на телефоне
     for (let i = 3; i < img.length; i += 64) {
       total++;
       if (img[i] < 120) cleared++;
@@ -81,6 +81,7 @@ export default function ScratchCoupon() {
     if (total > 0 && cleared / total > 0.5) {
       setRevealed(true);
       audioManager.playSfx('reveal');
+      triggerRevealHaptic();
     }
   }, [revealed]);
 
@@ -111,6 +112,8 @@ export default function ScratchCoupon() {
     }
 
     lastPointRef.current = { x, y };
+    triggerScratchHaptic();
+
     strokeCountRef.current += 1;
     if (strokeCountRef.current % 6 === 0) {
       checkProgress();
@@ -143,7 +146,7 @@ export default function ScratchCoupon() {
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.35 }}
       transition={{ duration: 0.75, ease: [0.32, 0.72, 0, 1] }}
-      className="mt-16"
+      className="mt-14"
     >
       <div
         ref={containerRef}

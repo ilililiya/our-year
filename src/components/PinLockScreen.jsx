@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, useAnimationControls } from 'framer-motion';
 import { Delete, Headphones } from 'lucide-react';
 import { CONFIG } from '../data.js';
@@ -13,12 +13,12 @@ const KEYPAD_ROWS = [
 
 export default function PinLockScreen({ onUnlock }) {
   const [digits, setDigits] = useState('');
+  const digitsRef = useRef('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isUnlocking, setIsUnlocking] = useState(false);
   const shakeControls = useAnimationControls();
 
   useEffect(() => {
-    // Мягкий предзагрузчик SFX после первого рендера (AudioContext создастся на первом тапе)
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
@@ -34,6 +34,7 @@ export default function PinLockScreen({ onUnlock }) {
       transition: { duration: 0.44, ease: [0.36, 0.07, 0.19, 0.97] },
     });
     setTimeout(() => {
+      digitsRef.current = '';
       setDigits('');
     }, 360);
   }, [shakeControls]);
@@ -41,30 +42,30 @@ export default function PinLockScreen({ onUnlock }) {
   const handleDigit = useCallback(
     (digit) => {
       if (isUnlocking) return;
+      const prev = digitsRef.current;
+      if (prev.length >= 4) return;
 
-      setDigits((prev) => {
-        if (prev.length >= 4) return prev;
-        const next = prev + digit;
-        setErrorMsg('');
+      const next = prev + digit;
+      digitsRef.current = next;
+      setDigits(next);
+      setErrorMsg('');
 
-        if (next.length === 4) {
-          if (next === CONFIG.pinCode) {
-            // КРИТИЧЕСКИ ВАЖНО ДЛЯ iOS SAFARI: синхронно внутри обработчика клика запускаем музыку
-            audioManager.unlockAndPlayMusic();
-            audioManager.playSfx('unlock');
-            setIsUnlocking(true);
-            setTimeout(() => {
-              onUnlock();
-            }, 220);
-          } else {
-            audioManager.playSfx('tap');
-            setTimeout(() => triggerError(), 80);
-          }
+      if (next.length === 4) {
+        if (next === CONFIG.pinCode) {
+          // СИНХРОННО внутри обработчика клика (вне setState-колбэка) — критично для iOS Safari
+          audioManager.unlockAndPlayMusic();
+          audioManager.playSfx('unlock');
+          setIsUnlocking(true);
+          setTimeout(() => {
+            onUnlock();
+          }, 220);
         } else {
           audioManager.playSfx('tap');
+          setTimeout(() => triggerError(), 80);
         }
-        return next;
-      });
+      } else {
+        audioManager.playSfx('tap');
+      }
     },
     [isUnlocking, onUnlock, triggerError]
   );
@@ -73,7 +74,9 @@ export default function PinLockScreen({ onUnlock }) {
     if (isUnlocking) return;
     audioManager.playSfx('tap');
     setErrorMsg('');
-    setDigits((prev) => prev.slice(0, -1));
+    const next = digitsRef.current.slice(0, -1);
+    digitsRef.current = next;
+    setDigits(next);
   }, [isUnlocking]);
 
   useEffect(() => {

@@ -1,0 +1,22 @@
+{
+  "name": "Наш год",
+  "short_name": "Наш год",
+  "start_url": "/our-year/",
+  "scope": "/our-year/",
+  "display": "standalone",
+  "background_color": "#0B0B0C",
+  "theme_color": "#0B0B0C",
+  "icons": [
+    {
+      "src": "/our-year/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/our-year/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,50 +1,113 @@
 import { motion } from 'framer-motion';
-import { LETTER_PARAGRAPHS } from '../data.js';
+import { ArrowUp } from 'lucide-react';
+import { FOOTER, LETTER } from '../data.js';
+import { audioManager } from '../utils/audioManager.js';
+import { OutlineHeart, SectionDivider, Watermark26 } from './Accents.jsx';
 import ScratchCoupon from './ScratchCoupon.jsx';
 
-export default function LetterAndCoupon() {
-  return (
-    <section className="px-5 pb-[max(4rem,env(safe-area-inset-bottom))] pt-28">
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.3 }}
-        transition={{ duration: 0.7, ease: [0.32, 0.72, 0, 1] }}
-        className="mb-10"
-      >
-        <p className="text-[12px] uppercase tracking-[0.2em] text-[#8C877E]">От меня</p>
-        <h2 className="mt-1 font-serif text-[34px] font-light leading-tight tracking-[-0.015em] text-[#F3EFE6]">
-          Тебе
-        </h2>
-      </motion.div>
+function renderFormattedText(text) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return (
+        <strong key={idx} className="font-semibold text-[#F3EFE6]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return part;
+  });
+}
 
-      {/* Чистый типографический блок без рамок и декора */}
-      <div className="space-y-6">
-        {LETTER_PARAGRAPHS.map((paragraph, idx) => (
-          <motion.p
-            key={idx}
-            initial={{ opacity: 0, y: 16 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.2 }}
-            transition={{
-              duration: 0.75,
-              delay: idx === 0 ? 0 : 0.04,
-              ease: [0.32, 0.72, 0, 1],
-            }}
-            className="text-[16px] font-light leading-[1.72] text-[#F3EFE6]/90"
-          >
-            {paragraph}
-          </motion.p>
-        ))}
-      </div>
+export default function LetterAndCoupon() {
+  const handleScrollTop = () => {
+    audioManager.playSfx('tap');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  return (
+    <section className="relative overflow-hidden px-4 pb-[max(4rem,env(safe-area-inset-bottom))] pt-16">
+      <SectionDivider mode="26" />
+
+      {/* Выразительная карточка письма из матового Liquid Glass */}
+      <motion.article
+        initial={{ opacity: 0, y: 20 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.15 }}
+        transition={{ duration: 0.85, ease: [0.32, 0.72, 0, 1] }}
+        className="relative mt-10 overflow-hidden rounded-[28px] px-6 py-8"
+        style={{
+          background:
+            'radial-gradient(120% 90% at 50% 0%, rgba(184, 92, 92, 0.1) 0%, rgba(243, 239, 230, 0.025) 38%, rgba(24, 24, 27, 0.76) 100%)',
+          backdropFilter: 'blur(22px) saturate(140%)',
+          WebkitBackdropFilter: 'blur(22px) saturate(140%)',
+          border: '1px solid rgba(243, 239, 230, 0.14)',
+          boxShadow:
+            'inset 0 1px 0 rgba(243, 239, 230, 0.12), 0 18px 48px rgba(0, 0, 0, 0.45), 0 0 40px rgba(184, 92, 92, 0.06)',
+        }}
+      >
+        {/* Деликатный водяной знак «26» в углу карточки */}
+        <Watermark26 className="absolute -right-2 -top-4 text-[128px] text-[#F3EFE6]/[0.05]" />
+
+        <div className="relative z-10 mb-6 flex items-center justify-between border-b border-[#F3EFE6]/10 pb-4">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.22em] text-[#8C877E]">От меня</p>
+            <h2 className="mt-1 font-serif text-[32px] font-light leading-none tracking-[-0.015em] text-[#F3EFE6]">
+              {LETTER.heading}
+            </h2>
+          </div>
+          <OutlineHeart className="h-5 w-5 text-[#B85C5C]/80" />
+        </div>
+
+        {/* Точный текст письма по абзацам с выделениями <strong> */}
+        <div className="relative z-10 space-y-5">
+          {LETTER.paragraphs.map((paragraph, idx) => (
+            <motion.p
+              key={idx}
+              initial={{ opacity: 0, y: 12 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{
+                duration: 0.65,
+                delay: idx === 0 ? 0 : 0.04,
+                ease: [0.32, 0.72, 0, 1],
+              }}
+              className="text-[15.5px] font-light leading-[1.74] text-[#F3EFE6]/85"
+            >
+              {renderFormattedText(paragraph)}
+            </motion.p>
+          ))}
+        </div>
+
+        <div className="relative z-10 mt-6 flex items-center justify-between pt-2">
+          <span className="font-serif text-[13px] italic tracking-[0.2em] text-[#8C877E]/70">
+            · 26 ·
+          </span>
+          <span className="text-[13px] tracking-[0.04em] text-[#8C877E]">{LETTER.ps}</span>
+        </div>
+      </motion.article>
 
       {/* Секретный скретч-купон */}
       <ScratchCoupon />
 
-      {/* Тихая финальная дата */}
-      <p className="mt-14 text-center text-[11px] uppercase tracking-[0.22em] text-[#8C877E]/70">
-        26.12.2025 — 26.12.2026
-      </p>
+      {/* Тёплая финальная подпись + кнопка «Наверх ↑» */}
+      <footer className="mt-16 flex flex-col items-center text-center">
+        <OutlineHeart className="h-4 w-4 text-[#B85C5C]/75" />
+        <p className="mt-3.5 font-serif text-[20px] font-light italic leading-[1.35] text-[#F3EFE6]/85">
+          {FOOTER.text}
+        </p>
+
+        <motion.button
+          type="button"
+          onClick={handleScrollTop}
+          whileTap={{ scale: 0.95 }}
+          transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
+          className="liquid-glass-subtle mt-7 inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 py-2 text-[12px] uppercase tracking-[0.16em] text-[#F3EFE6]/80 transition-colors hover:text-[#F3EFE6]"
+        >
+          <span>{FOOTER.backToTop}</span>
+          <ArrowUp className="h-3.5 w-3.5 text-[#B85C5C]" strokeWidth={1.7} />
+        </motion.button>
+      </footer>
     </section>
   );
 }

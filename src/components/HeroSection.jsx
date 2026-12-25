@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion';
+import { ArrowDown } from 'lucide-react';
 import { CONFIG } from '../data.js';
 
 function pluralRu(n, one, few, many) {
@@ -107,10 +108,10 @@ export default function HeroSection() {
       {/* Градиент растворения нижних 25% силуэта (z-30) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-30 h-[36%]"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-30 h-[38%]"
         style={{
           background:
-            'linear-gradient(to top, #0B0B0C 18%, rgba(11,11,12,0.75) 55%, transparent 100%)',
+            'linear-gradient(to top, #0B0B0C 22%, rgba(11,11,12,0.78) 58%, transparent 100%)',
         }}
       />
 
@@ -119,7 +120,7 @@ export default function HeroSection() {
         initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.85, delay: 0.2, ease: [0.32, 0.72, 0, 1] }}
-        className="relative z-40 -mt-28 w-full px-4 pb-10"
+        className="relative z-40 -mt-28 w-full px-4 pb-7"
       >
         <div className="grid grid-cols-4 gap-2">
           {timeCells.map((cell) => (
@@ -148,6 +149,23 @@ export default function HeroSection() {
             </div>
           </motion.div>
         )}
+
+        {/* Мягкая направляющая подсказка вниз */}
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.9, delay: 0.7 }}
+          className="mt-6 flex items-center justify-center gap-1.5 text-[11px] uppercase tracking-[0.2em] text-[#8C877E]/80"
+        >
+          <span>Листай дальше</span>
+          <motion.span
+            animate={prefersReduced ? {} : { y: [0, 3, 0] }}
+            transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
+            className="inline-flex"
+          >
+            <ArrowDown className="h-3 w-3 text-[#B85C5C]/80" strokeWidth={1.6} />
+          </motion.span>
+        </motion.div>
       </motion.div>
     </section>
   );

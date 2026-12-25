@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Pause, Play } from 'lucide-react';
 import { BONUS_ITEMS } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
+import { SectionDivider } from './Accents.jsx';
 
 export default function BonusCards({ onOpenDogLightbox }) {
   const videoRef = useRef(null);
+  const progressBarRef = useRef(null);
+  const flashTimerRef = useRef(null);
+
   const [isPlaying, setIsPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [flashIcon, setFlashIcon] = useState(null);
 
   const videoItem = BONUS_ITEMS[0];
   const dogItem = BONUS_ITEMS[1];
@@ -14,30 +20,70 @@ export default function BonusCards({ onOpenDogLightbox }) {
   useEffect(() => {
     const vid = videoRef.current;
     return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
       if (vid && !vid.paused) {
         audioManager.onVideoStop(vid);
       }
     };
   }, []);
 
+  useEffect(() => {
+    if (!isPlaying) return;
+    let rafId = null;
+    const tick = () => {
+      const vid = videoRef.current;
+      if (vid && vid.duration) {
+        setProgress(Math.min(1, vid.currentTime / vid.duration));
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [isPlaying]);
+
+  const triggerFlash = (iconName) => {
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    setFlashIcon(iconName);
+    flashTimerRef.current = setTimeout(() => {
+      setFlashIcon(null);
+    }, 400);
+  };
+
   const toggleVideo = () => {
     const vid = videoRef.current;
     if (!vid) return;
     if (vid.paused) {
+      triggerFlash('play');
       vid.play().catch(() => {});
     } else {
+      triggerFlash('pause');
       vid.pause();
     }
   };
 
+  const handleSeek = (e) => {
+    e.stopPropagation();
+    const vid = videoRef.current;
+    const bar = progressBarRef.current;
+    if (!vid || !bar || !vid.duration) return;
+    const rect = bar.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    vid.currentTime = ratio * vid.duration;
+    setProgress(ratio);
+  };
+
   return (
-    <div className="mt-24 px-4">
+    <div className="mt-16 px-4">
+      <SectionDivider mode="heart" />
+
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.3 }}
         transition={{ duration: 0.65, ease: [0.32, 0.72, 0, 1] }}
-        className="mb-6 text-center"
+        className="mb-6 mt-8 text-center"
       >
         <h3 className="font-serif text-[30px] font-light leading-tight tracking-[-0.015em] text-[#F3EFE6]">
           И ещё пара важных кадров
@@ -45,7 +91,7 @@ export default function BonusCards({ onOpenDogLightbox }) {
       </motion.div>
 
       <div className="flex flex-col gap-5">
-        {/* Бонусное вертикальное видео */}
+        {/* Бонусное вертикальное видео (управление как в Telegram / Reels) */}
         <motion.article
           initial={{ opacity: 0, y: 18 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -53,10 +99,23 @@ export default function BonusCards({ onOpenDogLightbox }) {
           transition={{ duration: 0.7, ease: [0.32, 0.72, 0, 1] }}
           className="liquid-glass overflow-hidden rounded-[24px] p-3"
         >
-          <div className="relative overflow-hidden rounded-[18px] bg-[#0B0B0C]">
+          <div
+            onClick={toggleVideo}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === ' ' || e.key === 'Enter') {
+                e.preventDefault();
+                toggleVideo();
+              }
+            }}
+            aria-label={isPlaying ? 'Поставить видео на паузу' : 'Воспроизвести видео'}
+            className="relative cursor-pointer overflow-hidden rounded-[18px] bg-[#0B0B0C]"
+          >
             <video
               ref={videoRef}
               src={videoItem.src}
+              poster={videoItem.poster}
               playsInline
               preload="metadata"
               onPlay={(e) => {
@@ -69,25 +128,63 @@ export default function BonusCards({ onOpenDogLightbox }) {
               }}
               onEnded={(e) => {
                 setIsPlaying(false);
+                setProgress(0);
                 audioManager.onVideoStop(e.currentTarget);
               }}
-              onClick={toggleVideo}
-              className="aspect-[9/14] w-full cursor-pointer object-cover"
+              className="aspect-[9/14] w-full object-cover"
             />
-            <button
-              type="button"
-              onClick={toggleVideo}
-              aria-label={isPlaying ? 'Поставить видео на паузу' : 'Воспроизвести видео'}
-              className={`liquid-glass absolute left-1/2 top-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-[#F3EFE6] transition-opacity duration-200 ${
-                isPlaying ? 'opacity-0 hover:opacity-100' : 'opacity-100'
+
+            {/* Кнопка Play: полностью скрыта при воспроизведении */}
+            <div
+              className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0B0B0C]/20 transition-opacity duration-200 ${
+                isPlaying ? 'opacity-0' : 'opacity-100'
               }`}
             >
-              {isPlaying ? (
-                <Pause className="h-6 w-6" strokeWidth={1.6} />
-              ) : (
+              <span className="liquid-glass flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
                 <Play className="ml-0.5 h-6 w-6" strokeWidth={1.6} />
+              </span>
+            </div>
+
+            {/* Короткий 400мс всплывающий индикатор при тапе */}
+            <AnimatePresence>
+              {flashIcon && (
+                <motion.div
+                  key={`${flashIcon}-${Date.now()}`}
+                  initial={{ opacity: 0, scale: 0.85 }}
+                  animate={{ opacity: 0.92, scale: 1 }}
+                  exit={{ opacity: 0, scale: 1.08 }}
+                  transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+                  className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                >
+                  <span className="liquid-glass flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
+                    {flashIcon === 'pause' ? (
+                      <Pause className="h-5 w-5" strokeWidth={1.6} />
+                    ) : (
+                      <Play className="ml-0.5 h-5 w-5" strokeWidth={1.6} />
+                    )}
+                  </span>
+                </motion.div>
               )}
-            </button>
+            </AnimatePresence>
+
+            {/* Тонкая полоса прогресса внизу с возможностью перемотки тапом */}
+            <div
+              ref={progressBarRef}
+              onClick={handleSeek}
+              role="slider"
+              aria-label="Прогресс видео"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(progress * 100)}
+              className="absolute inset-x-0 bottom-0 z-20 cursor-pointer px-3.5 pb-3 pt-6"
+            >
+              <div className="h-[3px] w-full overflow-hidden rounded-full bg-[#F3EFE6]/25">
+                <div
+                  className="h-full rounded-full bg-[#F3EFE6]"
+                  style={{ width: `${progress * 100}%` }}
+                />
+              </div>
+            </div>
           </div>
           <p className="px-2 pb-1.5 pt-3.5 text-center text-[14px] leading-[1.45] text-[#F3EFE6]/85">
             {videoItem.caption}
