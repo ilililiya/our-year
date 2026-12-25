@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowDown, Lock } from 'lucide-react';
 import { CHAPTERS } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
+import { triggerLightHaptic, triggerMediumHaptic } from '../utils/haptics.js';
 import { OutlineHeart, Watermark26 } from './Accents.jsx';
 import PhotoStack from './PhotoStack.jsx';
 
@@ -13,6 +14,7 @@ export default function ChaptersGallery({
 }) {
   const [activeChapterIdx, setActiveChapterIdx] = useState(0);
   const [cardIndices, setCardIndices] = useState(() => CHAPTERS.map(() => 0));
+  const [finishedMap, setFinishedMap] = useState(() => CHAPTERS.map(() => false));
   const [hasSwipedOnce, setHasSwipedOnce] = useState(false);
   const [visitedChapters, setVisitedChapters] = useState(() => new Set([0]));
   const tabsContainerRef = useRef(null);
@@ -21,6 +23,7 @@ export default function ChaptersGallery({
   const activeChapter = CHAPTERS[activeChapterIdx];
   const nextChapter = CHAPTERS[activeChapterIdx + 1] || null;
   const currentCardIdx = cardIndices[activeChapterIdx] || 0;
+  const isCurrentFinished = finishedMap[activeChapterIdx] || false;
   const isFinalChapter = activeChapterIdx === CHAPTERS.length - 1;
   const readyForContinuation =
     isFinalChapter || visitedChapters.size >= CHAPTERS.length;
@@ -38,8 +41,15 @@ export default function ChaptersGallery({
 
   const handleSelectChapter = (idx) => {
     if (idx === activeChapterIdx) return;
+    triggerLightHaptic();
     audioManager.playSfx('tap');
     setActiveChapterIdx(idx);
+    setFinishedMap((prev) => {
+      if (!prev[idx]) return prev;
+      const copy = [...prev];
+      copy[idx] = false;
+      return copy;
+    });
     setVisitedChapters((prev) => {
       if (prev.has(idx)) return prev;
       const next = new Set(prev);
@@ -56,7 +66,16 @@ export default function ChaptersGallery({
     });
   };
 
+  const handleSetFinished = (val) => {
+    setFinishedMap((prev) => {
+      const copy = [...prev];
+      copy[activeChapterIdx] = val;
+      return copy;
+    });
+  };
+
   const handleOpenNextSection = () => {
+    triggerMediumHaptic();
     audioManager.playSfx('unlock');
     onUnlockContinuation();
   };
@@ -144,14 +163,24 @@ export default function ChaptersGallery({
         <PhotoStack
           key={activeChapter.id}
           items={activeChapter.items}
+          chapterNumber={activeChapterIdx + 1}
+          totalChapters={CHAPTERS.length}
           currentIndex={currentCardIdx}
+          isFinished={isCurrentFinished}
           onChangeIndex={handleChangeCardIndex}
+          onSetFinished={handleSetFinished}
           onOpenLightbox={(idx) => onOpenLightbox(activeChapter.items, idx)}
           nextChapterLabel={nextChapter ? nextChapter.tabLabel : null}
+          nextChapterTitle={nextChapter ? nextChapter.title : null}
+          isFinalChapter={isFinalChapter}
+          continuationUnlocked={continuationUnlocked}
           onNextChapter={() => {
             if (nextChapter) handleSelectChapter(activeChapterIdx + 1);
           }}
-          showSwipeHint={!hasSwipedOnce && activeChapterIdx === 0 && currentCardIdx === 0}
+          onOpenContinuation={handleOpenNextSection}
+          showSwipeHint={
+            !hasSwipedOnce && activeChapterIdx === 0 && currentCardIdx === 0 && !isCurrentFinished
+          }
           onFirstSwipe={() => setHasSwipedOnce(true)}
         />
       </div>

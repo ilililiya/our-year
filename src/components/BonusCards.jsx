@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Pause, Play } from 'lucide-react';
 import { BONUS_ITEMS } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
+import { triggerLightHaptic, triggerMediumHaptic } from '../utils/haptics.js';
 import { SectionDivider } from './Accents.jsx';
 
 export default function BonusCards({ onOpenDogLightbox }) {
@@ -54,6 +55,7 @@ export default function BonusCards({ onOpenDogLightbox }) {
   const toggleVideo = () => {
     const vid = videoRef.current;
     if (!vid) return;
+    triggerMediumHaptic();
     if (vid.paused) {
       triggerFlash('play');
       audioManager.onVideoPlay(vid);
@@ -204,7 +206,10 @@ export default function BonusCards({ onOpenDogLightbox }) {
         >
           <button
             type="button"
-            onClick={onOpenDogLightbox}
+            onClick={() => {
+              triggerLightHaptic();
+              onOpenDogLightbox();
+            }}
             aria-label="Открыть фото собачки"
             className="block w-full overflow-hidden rounded-[18px] bg-[#0B0B0C] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
           >

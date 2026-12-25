@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Pause, Play } from 'lucide-react';
 import { CIRCLE_VIDEO } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
+import { triggerMediumHaptic } from '../utils/haptics.js';
 import { OutlineHeart } from './Accents.jsx';
 
 const RING_SIZE = 296;
@@ -55,6 +56,7 @@ export default function CircleVideo() {
   const togglePlay = () => {
     const vid = videoRef.current;
     if (!vid) return;
+    triggerMediumHaptic();
     if (vid.paused) {
       triggerFlash('play');
       audioManager.onVideoPlay(vid);

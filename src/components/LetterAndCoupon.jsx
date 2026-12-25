@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { ArrowUp } from 'lucide-react';
 import { FOOTER, LETTER } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
+import { triggerLightHaptic } from '../utils/haptics.js';
 import { OutlineHeart, SectionDivider, Watermark26 } from './Accents.jsx';
 import ScratchCoupon from './ScratchCoupon.jsx';
 
@@ -21,6 +22,7 @@ function renderFormattedText(text) {
 
 export default function LetterAndCoupon() {
   const handleScrollTop = () => {
+    triggerLightHaptic();
     audioManager.playSfx('tap');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };

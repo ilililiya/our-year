@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { audioManager } from '../utils/audioManager.js';
+import { triggerLightHaptic } from '../utils/haptics.js';
 
 export default function AudioToggle() {
   const [muted, setMuted] = useState(false);
@@ -13,6 +14,7 @@ export default function AudioToggle() {
   }, []);
 
   const handleToggle = () => {
+    triggerLightHaptic();
     audioManager.toggleMute();
   };
 

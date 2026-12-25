@@ -3,6 +3,11 @@ import { motion, useAnimationControls } from 'framer-motion';
 import { Delete, Headphones } from 'lucide-react';
 import { CONFIG } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
+import {
+  triggerErrorHaptic,
+  triggerLightHaptic,
+  triggerSuccessHaptic,
+} from '../utils/haptics.js';
 
 const KEYPAD_ROWS = [
   ['1', '2', '3'],
@@ -30,6 +35,7 @@ export default function PinLockScreen({ onUnlock }) {
 
   const triggerError = useCallback(() => {
     audioManager.playSfx('error');
+    triggerErrorHaptic();
     setErrorMsg(CONFIG.pinError);
     shakeControls.start({
       x: [0, -12, 12, -8, 8, -4, 4, 0],
@@ -55,6 +61,7 @@ export default function PinLockScreen({ onUnlock }) {
       if (next.length === 4) {
         if (next === CONFIG.pinCode) {
           // СИНХРОННО внутри обработчика клика (вне setState-колбэка) — критично для iOS Safari
+          triggerSuccessHaptic();
           audioManager.unlockAndPlayMusic();
           audioManager.playSfx('unlock');
           setIsUnlocking(true);
@@ -62,12 +69,14 @@ export default function PinLockScreen({ onUnlock }) {
             onUnlock();
           }, 220);
         } else {
+          triggerLightHaptic();
           audioManager.primeOnUserGesture();
           audioManager.playSfx('tap');
           setTimeout(() => triggerError(), 80);
         }
       } else {
         // На первых цифрах заранее разблокируем AudioContext и запускаем декодирование mp3
+        triggerLightHaptic();
         audioManager.primeOnUserGesture();
         audioManager.playSfx('tap');
       }
@@ -77,6 +86,7 @@ export default function PinLockScreen({ onUnlock }) {
 
   const handleDelete = useCallback(() => {
     if (isUnlocking) return;
+    triggerLightHaptic();
     audioManager.playSfx('tap');
     setErrorMsg('');
     const next = digitsRef.current.slice(0, -1);

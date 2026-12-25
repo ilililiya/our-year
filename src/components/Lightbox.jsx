@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { audioManager } from '../utils/audioManager.js';
+import { triggerLightHaptic } from '../utils/haptics.js';
+import { OutlineHeart } from './Accents.jsx';
 
 export default function Lightbox({ items, index, onClose, onChangeIndex }) {
   const isOpen = index !== null && items && items[index];
@@ -14,12 +16,17 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
     document.body.style.overflow = 'hidden';
 
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        triggerLightHaptic();
+        onClose();
+      }
       if (e.key === 'ArrowLeft' && hasMultiple) {
+        triggerLightHaptic();
         audioManager.playSfx('swipe');
         onChangeIndex((index - 1 + items.length) % items.length);
       }
       if (e.key === 'ArrowRight' && hasMultiple) {
+        triggerLightHaptic();
         audioManager.playSfx('swipe');
         onChangeIndex((index + 1) % items.length);
       }
@@ -32,16 +39,37 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
     };
   }, [isOpen, index, items, hasMultiple, onClose, onChangeIndex]);
 
+  const handleClose = () => {
+    triggerLightHaptic();
+    onClose();
+  };
+
   const handlePrev = (e) => {
-    e.stopPropagation();
+    e?.stopPropagation();
+    triggerLightHaptic();
     audioManager.playSfx('swipe');
     onChangeIndex((index - 1 + items.length) % items.length);
   };
 
   const handleNext = (e) => {
-    e.stopPropagation();
+    e?.stopPropagation();
+    triggerLightHaptic();
     audioManager.playSfx('swipe');
     onChangeIndex((index + 1) % items.length);
+  };
+
+  const handleDragEnd = (_, info) => {
+    // Свайп вниз — закрыть
+    if (info.offset.y > 110 || info.velocity.y > 500) {
+      handleClose();
+      return;
+    }
+    if (!hasMultiple) return;
+    if (info.offset.x < -70 || info.velocity.x < -380) {
+      handleNext();
+    } else if (info.offset.x > 70 || info.velocity.x > 380) {
+      handlePrev();
+    }
   };
 
   return (
@@ -52,8 +80,8 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
-          onClick={onClose}
+          transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
+          onClick={handleClose}
           className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-[#0B0B0C]/95 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] backdrop-blur-2xl"
           role="dialog"
           aria-modal="true"
@@ -62,7 +90,7 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
           {/* Кнопка закрытия */}
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Закрыть просмотр"
             className="liquid-glass absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex h-11 w-11 items-center justify-center rounded-full text-[#F3EFE6] active:scale-95"
           >
@@ -76,19 +104,24 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
             </div>
           )}
 
-          {/* Медиа */}
+          {/* Медиа со свайпом влево/вправо и вниз для закрытия */}
           <motion.div
             key={current.id}
+            drag
+            dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
+            dragElastic={0.6}
+            onDragEnd={handleDragEnd}
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.96 }}
-            transition={{ type: 'spring', bounce: 0, duration: 0.34 }}
+            exit={{ opacity: 0, scale: 0.95 }}
+            transition={{ type: 'spring', bounce: 0, duration: 0.3 }}
             onClick={(e) => e.stopPropagation()}
-            className="relative flex max-h-[76svh] w-full max-w-[430px] items-center justify-center"
+            className="relative flex max-h-[76svh] w-full max-w-[430px] items-center justify-center will-change-transform"
           >
             {current.type === 'video' ? (
               <video
                 src={current.src}
+                poster={current.poster}
                 controls
                 playsInline
                 autoPlay
@@ -101,16 +134,18 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
               <img
                 src={current.src}
                 alt={current.caption || 'Наш кадр'}
-                className="max-h-[74svh] w-auto max-w-full rounded-[20px] object-contain shadow-[0_24px_60px_rgba(0,0,0,0.65)]"
+                draggable="false"
+                className="max-h-[74svh] w-auto max-w-full select-none rounded-[20px] object-contain shadow-[0_24px_60px_rgba(0,0,0,0.65)]"
               />
             )}
           </motion.div>
 
-          {/* Подпись */}
+          {/* Выделенная подпись (только если она есть) */}
           {current.caption && (
-            <p className="mt-4 max-w-[360px] text-center text-[14px] leading-[1.45] text-[#F3EFE6]/85">
-              {current.caption}
-            </p>
+            <div className="liquid-glass-accent mt-4 inline-flex max-w-[360px] items-center gap-2 rounded-2xl border-[#B85C5C]/30 px-4 py-2 text-center">
+              <OutlineHeart className="h-3.5 w-3.5 shrink-0 text-[#B85C5C]" />
+              <p className="text-[14px] leading-[1.42] text-[#F3EFE6]">{current.caption}</p>
+            </div>
           )}
 
           {/* Навигация */}
