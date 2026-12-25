@@ -57,7 +57,10 @@ export default function CircleVideo() {
     if (!vid) return;
     if (vid.paused) {
       triggerFlash('play');
-      vid.play().catch(() => {});
+      audioManager.onVideoPlay(vid);
+      vid.play().catch(() => {
+        audioManager.onVideoStop(vid);
+      });
     } else {
       triggerFlash('pause');
       vid.pause();

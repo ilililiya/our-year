@@ -10,14 +10,27 @@ const SFX_GAINS = {
 
 const TARGET_GAIN = CONFIG.bgMusicTargetVolume ?? 0.85;
 const DUCKED_GAIN = 0.06;
+const SILENT_GAIN = 0.0001;
 
+/**
+ * Умный аудио-менеджер на чистом Web Audio API (AudioBufferSourceNode -> GainNode -> destination).
+ * - На iOS Safari свойство HTMLAudioElement.volume read-only, а MediaElementAudioSourceNode
+ *   нестабильно слушается GainNode и прерывается AVAudioSession при старте <video>.
+ * - AudioBufferSourceNode гарантирует плавный экспоненциальный fade-in при запуске,
+ *   мягкое приглушение до 0.06 под видео/кружочки и плавный возврат к 0.85 на iPhone.
+ */
 class AudioManager {
   constructor() {
     this.ctx = null;
-    this.bgAudio = null;
-    this.bgSource = null;
-    this.bgGain = null;
-    this.useGainNode = false;
+    this.musicGain = null;
+    this.musicSource = null;
+    this.musicBuffer = null;
+    this.musicRawPromise = null;
+    this.musicDecodePromise = null;
+
+    this.isMusicRunning = false;
+    this.musicStartedAt = 0;
+    this.musicOffset = 0;
 
     this.sfxBuffers = {};
     this.sfxLoading = false;
@@ -25,9 +38,9 @@ class AudioManager {
     this.unlocked = false;
     this.userMuted = false;
     this.activeVideos = new Set();
-    this.fadeRaf = null;
-    this.pauseTimer = null;
+    this.stopTimer = null;
     this.listeners = new Set();
+    this.stateListenerAttached = false;
   }
 
   subscribe(listener) {
@@ -40,7 +53,7 @@ class AudioManager {
     return {
       unlocked: this.unlocked,
       muted: this.userMuted,
-      isPlaying: Boolean(this.bgAudio && !this.bgAudio.paused && !this.userMuted),
+      isPlaying: this.isMusicRunning && !this.userMuted,
     };
   }
 
@@ -49,18 +62,65 @@ class AudioManager {
     this.listeners.forEach((fn) => fn(state));
   }
 
+  configureIosAudioSession() {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.audioSession) {
+        navigator.audioSession.type = 'playback';
+      }
+    } catch {
+      // Не поддерживается в этом браузере
+    }
+  }
+
+  /**
+   * Загружаем mp3 как ArrayBuffer ещё на экране ПИН-кода.
+   */
+  prefetchMusic() {
+    if (this.musicRawPromise) return this.musicRawPromise;
+    this.musicRawPromise = fetch(CONFIG.bgMusicSrc)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .catch(() => {
+        this.musicRawPromise = null;
+        return null;
+      });
+    return this.musicRawPromise;
+  }
+
   ensureContext() {
+    this.configureIosAudioSession();
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
+      if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') {
         this.ctx.resume().catch(() => {});
       }
       return this.ctx;
     }
+
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;
+
     try {
       this.ctx = new AudioCtx();
-      if (this.ctx.state === 'suspended') {
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.setValueAtTime(SILENT_GAIN, this.ctx.currentTime);
+      this.musicGain.connect(this.ctx.destination);
+
+      if (!this.stateListenerAttached) {
+        this.stateListenerAttached = true;
+        this.ctx.addEventListener('statechange', () => {
+          if (
+            this.unlocked &&
+            !this.userMuted &&
+            (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted')
+          ) {
+            this.ctx.resume().catch(() => {});
+          }
+        });
+      }
+
+      if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') {
         this.ctx.resume().catch(() => {});
       }
       return this.ctx;
@@ -69,33 +129,50 @@ class AudioManager {
     }
   }
 
-  ensureBgAudio() {
-    if (this.bgAudio) return this.bgAudio;
-    const audio = new Audio();
-    audio.src = CONFIG.bgMusicSrc;
-    audio.loop = true;
-    audio.preload = 'auto';
-    audio.playsInline = true;
-    audio.setAttribute('playsinline', '');
-    audio.setAttribute('webkit-playsinline', '');
-    this.bgAudio = audio;
+  unlockContextWithSilentBuffer(ctx) {
+    try {
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // Безопасно игнорируем
+    }
+  }
+
+  ensureMusicDecoded() {
+    if (this.musicBuffer) return Promise.resolve(this.musicBuffer);
+    if (this.musicDecodePromise) return this.musicDecodePromise;
 
     const ctx = this.ensureContext();
-    if (ctx && !this.bgSource) {
-      try {
-        const src = ctx.createMediaElementSource(audio);
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.001, ctx.currentTime);
-        src.connect(gain);
-        gain.connect(ctx.destination);
-        this.bgSource = src;
-        this.bgGain = gain;
-        this.useGainNode = true;
-      } catch {
-        this.useGainNode = false;
-      }
-    }
-    return audio;
+    if (!ctx) return Promise.resolve(null);
+
+    this.musicDecodePromise = this.prefetchMusic()
+      .then((raw) => {
+        if (!raw) return null;
+        const copy = raw.slice(0);
+        return new Promise((resolve) => {
+          const done = (decoded) => {
+            this.musicBuffer = decoded;
+            resolve(decoded);
+          };
+          const fail = () => {
+            this.musicDecodePromise = null;
+            resolve(null);
+          };
+          const maybePromise = ctx.decodeAudioData(copy, done, fail);
+          if (maybePromise && typeof maybePromise.catch === 'function') {
+            maybePromise.catch(fail);
+          }
+        });
+      })
+      .catch(() => {
+        this.musicDecodePromise = null;
+        return null;
+      });
+
+    return this.musicDecodePromise;
   }
 
   preloadSfx() {
@@ -108,7 +185,7 @@ class AudioManager {
       if (this.sfxBuffers[key]) return;
       fetch(url)
         .then((res) => (res.ok ? res.arrayBuffer() : null))
-        .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
+        .then((buf) => (buf ? ctx.decodeAudioData(buf.slice(0)) : null))
         .then((decoded) => {
           if (decoded) this.sfxBuffers[key] = decoded;
         })
@@ -116,136 +193,167 @@ class AudioManager {
     });
   }
 
-  setGainImmediate(value) {
-    const clamped = Math.max(0.001, Math.min(1, value));
-    if (this.useGainNode && this.bgGain && this.ctx) {
-      const now = this.ctx.currentTime;
-      this.bgGain.gain.cancelScheduledValues(now);
-      this.bgGain.gain.setValueAtTime(clamped, now);
-    } else if (this.bgAudio) {
-      this.bgAudio.volume = Math.max(0, Math.min(1, value));
-    }
-  }
-
-  rampGainTo(target, durationSec = 0.8, onComplete) {
-    if (this.pauseTimer) {
-      clearTimeout(this.pauseTimer);
-      this.pauseTimer = null;
-    }
-    if (this.fadeRaf) {
-      cancelAnimationFrame(this.fadeRaf);
-      this.fadeRaf = null;
-    }
-
-    const safeTarget = Math.max(0.001, Math.min(1, target));
-
-    if (this.useGainNode && this.bgGain && this.ctx) {
-      const scheduleRamp = () => {
-        if (!this.ctx || !this.bgGain) return;
-        const now = this.ctx.currentTime;
-        const current = Math.max(0.001, this.bgGain.gain.value);
-        this.bgGain.gain.cancelScheduledValues(now);
-        this.bgGain.gain.setValueAtTime(current, now);
-        this.bgGain.gain.linearRampToValueAtTime(safeTarget, now + durationSec);
-      };
-
-      scheduleRamp();
-      if (this.ctx.state === 'suspended') {
-        this.ctx.resume().then(scheduleRamp).catch(() => {});
-      }
-
-      if (onComplete) {
-        this.pauseTimer = setTimeout(onComplete, Math.ceil(durationSec * 1000) + 50);
-      }
-      return;
-    }
-
-    if (!this.bgAudio) {
-      onComplete?.();
-      return;
-    }
-
-    const startVol = this.bgAudio.volume;
-    const endVol = target <= 0.002 ? 0 : Math.min(1, target);
-    const startTime = performance.now();
-    const durationMs = durationSec * 1000;
-
-    const tick = (now) => {
-      const t = Math.min(1, (now - startTime) / durationMs);
-      if (this.bgAudio) {
-        this.bgAudio.volume = Math.max(0, Math.min(1, startVol + (endVol - startVol) * t));
-      }
-      if (t < 1) {
-        this.fadeRaf = requestAnimationFrame(tick);
-      } else {
-        this.fadeRaf = null;
-        onComplete?.();
-      }
-    };
-    this.fadeRaf = requestAnimationFrame(tick);
+  /**
+   * Заранее разблокирует AudioContext и запускает декодирование mp3 на первых цифрах ПИН-кода.
+   */
+  primeOnUserGesture() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.unlockContextWithSilentBuffer(ctx);
+    this.preloadSfx();
+    this.ensureMusicDecoded();
   }
 
   /**
-   * Синхронно вызывается внутри обработчика клика по 4-й правильной цифре ПИН-кода.
-   * На iOS Safari громкость управляется исключительно через Web Audio GainNode.
+   * Экспоненциальное изменение громкости (логарифмически ровное для слуха, без скачка в начале).
+   */
+  rampMusicGain(targetGain, durationSec, startFrom = null) {
+    if (!this.ctx || !this.musicGain) return;
+    if (this.stopTimer) {
+      clearTimeout(this.stopTimer);
+      this.stopTimer = null;
+    }
+
+    const now = this.ctx.currentTime;
+    const gainParam = this.musicGain.gain;
+    const safeTarget = Math.max(SILENT_GAIN, Math.min(1, targetGain));
+    const currentVal =
+      startFrom !== null
+        ? Math.max(SILENT_GAIN, startFrom)
+        : Math.max(SILENT_GAIN, gainParam.value || SILENT_GAIN);
+
+    gainParam.cancelScheduledValues(now);
+    gainParam.setValueAtTime(currentVal, now);
+    gainParam.exponentialRampToValueAtTime(safeTarget, now + Math.max(0.05, durationSec));
+  }
+
+  startBufferPlayback(targetGain, fadeDurationSec) {
+    if (!this.ctx || !this.musicGain || !this.musicBuffer) return;
+    if (this.userMuted) return;
+
+    if (this.stopTimer) {
+      clearTimeout(this.stopTimer);
+      this.stopTimer = null;
+    }
+
+    if (this.isMusicRunning && this.musicSource) {
+      this.rampMusicGain(targetGain, fadeDurationSec);
+      return;
+    }
+
+    try {
+      const source = this.ctx.createBufferSource();
+      source.buffer = this.musicBuffer;
+      source.loop = true;
+      source.connect(this.musicGain);
+
+      const offset = this.musicOffset % this.musicBuffer.duration;
+      const now = this.ctx.currentTime;
+      this.musicGain.gain.cancelScheduledValues(now);
+      this.musicGain.gain.setValueAtTime(SILENT_GAIN, now);
+      source.start(now, offset);
+
+      this.musicSource = source;
+      this.musicStartedAt = now - offset;
+      this.isMusicRunning = true;
+
+      this.rampMusicGain(targetGain, fadeDurationSec, SILENT_GAIN);
+      this.emit();
+    } catch {
+      // Безопасно игнорируем
+    }
+  }
+
+  stopBufferPlayback(fadeOutSec = 0.32) {
+    if (!this.ctx || !this.musicGain || !this.isMusicRunning || !this.musicSource) return;
+
+    const sourceToStop = this.musicSource;
+    const duration = this.musicBuffer ? this.musicBuffer.duration : 1;
+    this.musicOffset = (this.ctx.currentTime - this.musicStartedAt) % duration;
+    if (this.musicOffset < 0) this.musicOffset = 0;
+
+    this.rampMusicGain(SILENT_GAIN, fadeOutSec);
+    this.isMusicRunning = false;
+    this.musicSource = null;
+
+    this.stopTimer = setTimeout(() => {
+      try {
+        sourceToStop.stop();
+        sourceToStop.disconnect();
+      } catch {
+        // Уже остановлен
+      }
+      this.stopTimer = null;
+    }, Math.ceil(fadeOutSec * 1000) + 40);
+
+    this.emit();
+  }
+
+  /**
+   * Синхронно вызывается на 4-й правильной цифре ПИН-кода:
+   * плавный старт 0.0001 -> 0.85 за 2.8 сек.
    */
   unlockAndPlayMusic() {
     const ctx = this.ensureContext();
-    const audio = this.ensureBgAudio();
+    if (!ctx) return;
+    this.unlockContextWithSilentBuffer(ctx);
     this.preloadSfx();
 
     this.unlocked = true;
     this.userMuted = false;
 
-    this.setGainImmediate(0.001);
-    const playPromise = audio.play();
-    if (playPromise && typeof playPromise.catch === 'function') {
-      playPromise.catch(() => {});
-    }
-
-    const startRamp = () => {
-      if (!this.userMuted && this.activeVideos.size === 0) {
-        this.setGainImmediate(0.001);
-        this.rampGainTo(TARGET_GAIN, 2.6);
-      }
+    const launch = () => {
+      if (!this.unlocked || this.userMuted) return;
+      const destGain = this.activeVideos.size > 0 ? DUCKED_GAIN : TARGET_GAIN;
+      this.startBufferPlayback(destGain, 2.8);
     };
 
-    if (ctx && ctx.state === 'suspended') {
-      ctx.resume().then(startRamp).catch(() => startRamp());
+    if (this.musicBuffer) {
+      if (ctx.state !== 'running') {
+        ctx.resume().then(launch).catch(launch);
+      } else {
+        launch();
+      }
     } else {
-      startRamp();
+      this.ensureMusicDecoded().then(() => {
+        if (ctx.state !== 'running') {
+          ctx.resume().then(launch).catch(launch);
+        } else {
+          launch();
+        }
+      });
     }
+
     this.emit();
   }
 
   toggleMute() {
-    this.ensureContext();
-    const audio = this.ensureBgAudio();
+    const ctx = this.ensureContext();
+    if (!ctx) return;
 
     if (this.userMuted) {
       this.userMuted = false;
       const destGain = this.activeVideos.size > 0 ? DUCKED_GAIN : TARGET_GAIN;
-      if (audio.paused) {
-        this.setGainImmediate(0.001);
-        audio.play().catch(() => {});
+      if (this.musicBuffer) {
+        this.startBufferPlayback(destGain, 0.85);
+      } else {
+        this.ensureMusicDecoded().then(() => {
+          if (!this.userMuted) this.startBufferPlayback(destGain, 0.85);
+        });
       }
-      this.rampGainTo(destGain, 0.8);
     } else {
       this.userMuted = true;
-      this.rampGainTo(0.001, 0.25, () => {
-        if (this.userMuted && this.bgAudio) {
-          this.bgAudio.pause();
-        }
-      });
+      this.stopBufferPlayback(0.32);
     }
     this.emit();
   }
 
   /**
-   * Плавное приглушение фонового трека до 0.06 за 0.6 сек при старте видео или кружочка.
-   * Музыка продолжает еле слышно играть на фоне, без резкой остановки.
+   * Идемпотентное плавное приглушение фонового трека до 0.06 за 0.65 сек.
    */
   onVideoPlay(videoEl) {
+    if (this.activeVideos.has(videoEl)) return;
+
     this.activeVideos.forEach((other) => {
       if (other !== videoEl && !other.paused) {
         other.pause();
@@ -253,28 +361,35 @@ class AudioManager {
     });
     this.activeVideos.add(videoEl);
 
-    if (this.unlocked && !this.userMuted && this.bgAudio) {
-      if (this.bgAudio.paused) {
-        this.setGainImmediate(0.001);
-        this.bgAudio.play().catch(() => {});
+    if (this.unlocked && !this.userMuted && this.ctx) {
+      if (this.ctx.state !== 'running') {
+        this.ctx.resume().catch(() => {});
       }
-      this.rampGainTo(DUCKED_GAIN, 0.6);
+      if (this.isMusicRunning) {
+        this.rampMusicGain(DUCKED_GAIN, 0.65);
+      } else if (this.musicBuffer) {
+        this.startBufferPlayback(DUCKED_GAIN, 0.65);
+      }
     }
   }
 
   /**
-   * Плавное возвращение громкости к 0.85 за 1.0 сек после паузы или завершения видео.
+   * Плавное возвращение громкости от 0.06 к 0.85 за 1.1 сек после паузы или завершения видео.
    */
   onVideoStop(videoEl) {
+    if (!this.activeVideos.has(videoEl)) return;
     this.activeVideos.delete(videoEl);
     if (this.activeVideos.size > 0) return;
-    if (!this.unlocked || this.userMuted || !this.bgAudio) return;
+    if (!this.unlocked || this.userMuted || !this.ctx) return;
 
-    if (this.bgAudio.paused) {
-      this.setGainImmediate(DUCKED_GAIN);
-      this.bgAudio.play().catch(() => {});
+    if (this.ctx.state !== 'running') {
+      this.ctx.resume().catch(() => {});
     }
-    this.rampGainTo(TARGET_GAIN, 1.0);
+    if (this.isMusicRunning) {
+      this.rampMusicGain(TARGET_GAIN, 1.1);
+    } else if (this.musicBuffer) {
+      this.startBufferPlayback(TARGET_GAIN, 1.1);
+    }
     this.emit();
   }
 
@@ -300,7 +415,7 @@ class AudioManager {
         src.start(0);
         return;
       } catch {
-        // Fallback below
+        // Fallback ниже
       }
     }
 

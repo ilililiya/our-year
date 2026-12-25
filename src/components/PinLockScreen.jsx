@@ -19,6 +19,8 @@ export default function PinLockScreen({ onUnlock }) {
   const shakeControls = useAnimationControls();
 
   useEffect(() => {
+    // Заранее начинаем загрузку mp3, чтобы на 4-й цифре старт был мгновенным и плавным
+    audioManager.prefetchMusic();
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
@@ -60,10 +62,13 @@ export default function PinLockScreen({ onUnlock }) {
             onUnlock();
           }, 220);
         } else {
+          audioManager.primeOnUserGesture();
           audioManager.playSfx('tap');
           setTimeout(() => triggerError(), 80);
         }
       } else {
+        // На первых цифрах заранее разблокируем AudioContext и запускаем декодирование mp3
+        audioManager.primeOnUserGesture();
         audioManager.playSfx('tap');
       }
     },

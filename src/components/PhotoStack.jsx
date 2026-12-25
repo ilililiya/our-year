@@ -1,24 +1,58 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useMotionValue, useTransform } from 'framer-motion';
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useMotionValue,
+  useTransform,
+} from 'framer-motion';
 import { ArrowRight, ChevronLeft, ChevronRight, MoveHorizontal, Pause, Play } from 'lucide-react';
 import { audioManager } from '../utils/audioManager.js';
 
-// Функция проекции импульса по Apple WWDC "Designing Fluid Interfaces"
+// Проекция импульса по Apple WWDC "Designing Fluid Interfaces"
 function project(velocityPxPerSec, decelerationRate = 0.992) {
   return ((velocityPxPerSec / 1000) * decelerationRate) / (1 - decelerationRate);
 }
+
+const CARD_EXIT_VARIANTS = {
+  exit: (dir) => ({
+    x: (dir || -1) * 430,
+    y: 26,
+    rotate: (dir || -1) * 18,
+    opacity: 0,
+    scale: 0.94,
+    transition: {
+      duration: 0.34,
+      ease: [0.22, 1, 0.36, 1],
+    },
+  }),
+};
 
 function StackCard({
   item,
   stackOffset,
   isTop,
+  stackPull,
   showSwipeHint,
   onSwipe,
   onOpenLightbox,
 }) {
+  // Собственный x для верхней карточки, чтобы при вылете карточка стартовала ровно из точки отпускания
   const x = useMotionValue(0);
-  const rotate = useTransform(x, [-220, 220], [-9, 9]);
-  const cardOpacity = useTransform(x, [-280, 0, 280], [0.65, 1, 0.65]);
+  const rotate = useTransform(x, [-240, 0, 240], [-13, 0, 13]);
+  const arcY = useTransform(x, [-240, 0, 240], [18, 0, 18]);
+
+  // Живой 1:1 отклик карточек под верхней по мере её перетаскивания
+  const under1Scale = useTransform(stackPull, [0, 1], [0.94, 1]);
+  const under1Y = useTransform(stackPull, [0, 1], [15, 0]);
+  const under1Rotate = useTransform(stackPull, [0, 1], [-2.2, 0]);
+  const under1Opacity = useTransform(stackPull, [0, 1], [0.76, 1]);
+
+  const under2Scale = useTransform(stackPull, [0, 1], [0.885, 0.94]);
+  const under2Y = useTransform(stackPull, [0, 1], [30, 15]);
+  const under2Rotate = useTransform(stackPull, [0, 1], [2.4, -2.2]);
+  const under2Opacity = useTransform(stackPull, [0, 1], [0.46, 0.76]);
+
   const dragDistanceRef = useRef(0);
   const videoRef = useRef(null);
   const progressBarRef = useRef(null);
@@ -73,7 +107,10 @@ function StackCard({
     if (!vid) return;
     if (vid.paused) {
       triggerFlash('play');
-      vid.play().catch(() => {});
+      audioManager.onVideoPlay(vid);
+      vid.play().catch(() => {
+        audioManager.onVideoStop(vid);
+      });
     } else {
       triggerFlash('pause');
       vid.pause();
@@ -97,16 +134,30 @@ function StackCard({
 
   const handleDrag = (_, info) => {
     dragDistanceRef.current = Math.max(dragDistanceRef.current, Math.abs(info.offset.x));
+    const pull = Math.min(1, Math.abs(info.offset.x) / 170);
+    stackPull.set(pull);
   };
 
   const handleDragEnd = (_, info) => {
-    const projectedX = info.offset.x + project(info.velocity.x, 0.985) * 0.35;
-    if (Math.abs(projectedX) > 105 || Math.abs(info.offset.x) > 90) {
-      const direction = projectedX < 0 || info.offset.x < 0 ? 1 : -1;
+    const projectedX = info.offset.x + project(info.velocity.x, 0.988) * 0.38;
+    const committed = Math.abs(projectedX) > 95 || Math.abs(info.offset.x) > 82;
+
+    if (committed) {
+      // Направление улёта совпадает с направлением свайпа пальца
+      const flyDir = projectedX < 0 ? -1 : 1;
+      // Свайп влево -> следующая карточка (+1), свайп вправо -> предыдущая (-1)
+      const stepDelta = flyDir < 0 ? 1 : -1;
       if (videoRef.current && !videoRef.current.paused) {
         videoRef.current.pause();
       }
-      onSwipe(direction);
+      onSwipe(stepDelta, flyDir);
+    } else {
+      // Мягкий возврат подложки при отмене свайпа
+      animate(stackPull, 0, {
+        type: 'spring',
+        stiffness: 360,
+        damping: 32,
+      });
     }
   };
 
@@ -120,46 +171,66 @@ function StackCard({
     onOpenLightbox();
   };
 
-  const scale = stackOffset === 0 ? 1 : stackOffset === 1 ? 0.95 : 0.9;
-  const translateY = stackOffset === 0 ? 0 : stackOffset === 1 ? 14 : 28;
-  const baseRotate = stackOffset === 0 ? 0 : stackOffset === 1 ? -1.8 : 2.1;
-  const depthOpacity = stackOffset === 0 ? 1 : stackOffset === 1 ? 0.78 : 0.5;
   const zIndex = 30 - stackOffset * 10;
+
+  const dynamicStyle = isTop
+    ? {
+        x,
+        y: arcY,
+        rotate,
+        zIndex,
+        touchAction: 'pan-y',
+      }
+    : stackOffset === 1
+      ? {
+          scale: under1Scale,
+          y: under1Y,
+          rotate: under1Rotate,
+          opacity: under1Opacity,
+          zIndex,
+          touchAction: 'none',
+        }
+      : {
+          scale: under2Scale,
+          y: under2Y,
+          rotate: under2Rotate,
+          opacity: under2Opacity,
+          zIndex,
+          touchAction: 'none',
+        };
 
   return (
     <motion.div
-      style={{
-        x: isTop ? x : 0,
-        rotate: isTop ? rotate : baseRotate,
-        opacity: isTop ? cardOpacity : depthOpacity,
-        zIndex,
-        touchAction: isTop ? 'pan-y' : 'none',
+      variants={CARD_EXIT_VARIANTS}
+      exit="exit"
+      style={dynamicStyle}
+      initial={
+        stackOffset === 2
+          ? { scale: 0.84, y: 38, opacity: 0 }
+          : false
+      }
+      animate={
+        isTop
+          ? { scale: 1, opacity: 1 }
+          : stackOffset === 1
+            ? { scale: 0.94 }
+            : { scale: 0.885 }
+      }
+      transition={{
+        type: 'spring',
+        stiffness: 340,
+        damping: 30,
+        mass: 0.85,
       }}
-      initial={{
-        scale: Math.max(0.86, scale - 0.04),
-        y: translateY + 12,
-        opacity: 0,
-      }}
-      animate={{
-        scale,
-        y: translateY,
-        opacity: depthOpacity,
-      }}
-      exit={{
-        x: -240,
-        opacity: 0,
-        rotate: -8,
-        transition: { duration: 0.28, ease: [0.32, 0.72, 0, 1] },
-      }}
-      transition={{ type: 'spring', bounce: 0.14, duration: 0.42 }}
       drag={isTop ? 'x' : false}
       dragConstraints={{ left: 0, right: 0 }}
-      dragElastic={0.85}
+      dragElastic={0.92}
+      dragTransition={{ bounceStiffness: 420, bounceDamping: 32 }}
       onDragStart={handleDragStart}
       onDrag={handleDrag}
       onDragEnd={handleDragEnd}
       onClick={handleTap}
-      className={`absolute inset-0 overflow-hidden rounded-[24px] border border-[#F3EFE6]/10 bg-[#141416] shadow-[0_18px_46px_rgba(0,0,0,0.55)] ${
+      className={`absolute inset-0 overflow-hidden rounded-[24px] border border-[#F3EFE6]/10 bg-[#141416] shadow-[0_20px_50px_rgba(0,0,0,0.58)] will-change-transform ${
         isTop ? 'cursor-grab active:cursor-grabbing' : 'pointer-events-none'
       }`}
     >
@@ -292,9 +363,16 @@ export default function PhotoStack({
   const currentItem = items[safeIndex];
   const isLastInChapter = safeIndex === total - 1;
 
-  const handleStep = (delta) => {
+  // Общий прогресс вытягивания (0..1) для живого 1:1 отклика нижних карточек
+  const stackPull = useMotionValue(0);
+  const [exitDirection, setExitDirection] = useState(-1);
+
+  const handleStep = (delta, explicitFlyDir = null) => {
+    const flyDir = explicitFlyDir !== null ? explicitFlyDir : delta > 0 ? -1 : 1;
+    setExitDirection(flyDir);
     audioManager.playSfx('swipe');
     onFirstSwipe?.();
+    stackPull.set(0);
     onChangeIndex((safeIndex + delta + total) % total);
   };
 
@@ -312,19 +390,22 @@ export default function PhotoStack({
 
   return (
     <div className="flex flex-col items-center">
-      {/* Стопка карточек */}
+      {/* Стопка карточек с настоящим направленным вылетом через AnimatePresence */}
       <div className="relative h-[430px] w-full max-w-[340px]">
-        {visibleCards.map(({ item, offset }) => (
-          <StackCard
-            key={item.id}
-            item={item}
-            stackOffset={offset}
-            isTop={offset === 0}
-            showSwipeHint={showSwipeHint && offset === 0}
-            onSwipe={handleStep}
-            onOpenLightbox={() => onOpenLightbox(safeIndex)}
-          />
-        ))}
+        <AnimatePresence initial={false} custom={exitDirection}>
+          {visibleCards.map(({ item, offset }) => (
+            <StackCard
+              key={item.id}
+              item={item}
+              stackOffset={offset}
+              isTop={offset === 0}
+              stackPull={stackPull}
+              showSwipeHint={showSwipeHint && offset === 0}
+              onSwipe={handleStep}
+              onOpenLightbox={() => onOpenLightbox(safeIndex)}
+            />
+          ))}
+        </AnimatePresence>
       </div>
 
       {/* Подпись текущего кадра (если есть) */}
@@ -352,7 +433,7 @@ export default function PhotoStack({
       <div className="mt-3 flex w-full max-w-[340px] items-center justify-between">
         <motion.button
           type="button"
-          onClick={() => handleStep(-1)}
+          onClick={() => handleStep(-1, 1)}
           whileTap={{ scale: 0.92 }}
           transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
           aria-label="Предыдущий кадр"
@@ -369,7 +450,7 @@ export default function PhotoStack({
 
         <motion.button
           type="button"
-          onClick={() => handleStep(1)}
+          onClick={() => handleStep(1, -1)}
           whileTap={{ scale: 0.92 }}
           transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
           aria-label="Следующий кадр"
