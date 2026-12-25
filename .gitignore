@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.DS_Store
+public/.DS_Store
+raw-photos/
+.tmp-media/
+.agents/
+scripts/
+*.log

@@ -1,0 +1,215 @@
+import { useCallback, useEffect, useState } from 'react';
+import { motion, useAnimationControls } from 'framer-motion';
+import { Delete, Headphones } from 'lucide-react';
+import { CONFIG } from '../data.js';
+import { audioManager } from '../utils/audioManager.js';
+
+const KEYPAD_ROWS = [
+  ['1', '2', '3'],
+  ['4', '5', '6'],
+  ['7', '8', '9'],
+  ['', '0', 'delete'],
+];
+
+export default function PinLockScreen({ onUnlock }) {
+  const [digits, setDigits] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [isUnlocking, setIsUnlocking] = useState(false);
+  const shakeControls = useAnimationControls();
+
+  useEffect(() => {
+    // Мягкий предзагрузчик SFX после первого рендера (AudioContext создастся на первом тапе)
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
+  const triggerError = useCallback(() => {
+    audioManager.playSfx('error');
+    setErrorMsg(CONFIG.pinError);
+    shakeControls.start({
+      x: [0, -12, 12, -8, 8, -4, 4, 0],
+      transition: { duration: 0.44, ease: [0.36, 0.07, 0.19, 0.97] },
+    });
+    setTimeout(() => {
+      setDigits('');
+    }, 360);
+  }, [shakeControls]);
+
+  const handleDigit = useCallback(
+    (digit) => {
+      if (isUnlocking) return;
+
+      setDigits((prev) => {
+        if (prev.length >= 4) return prev;
+        const next = prev + digit;
+        setErrorMsg('');
+
+        if (next.length === 4) {
+          if (next === CONFIG.pinCode) {
+            // КРИТИЧЕСКИ ВАЖНО ДЛЯ iOS SAFARI: синхронно внутри обработчика клика запускаем музыку
+            audioManager.unlockAndPlayMusic();
+            audioManager.playSfx('unlock');
+            setIsUnlocking(true);
+            setTimeout(() => {
+              onUnlock();
+            }, 220);
+          } else {
+            audioManager.playSfx('tap');
+            setTimeout(() => triggerError(), 80);
+          }
+        } else {
+          audioManager.playSfx('tap');
+        }
+        return next;
+      });
+    },
+    [isUnlocking, onUnlock, triggerError]
+  );
+
+  const handleDelete = useCallback(() => {
+    if (isUnlocking) return;
+    audioManager.playSfx('tap');
+    setErrorMsg('');
+    setDigits((prev) => prev.slice(0, -1));
+  }, [isUnlocking]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key >= '0' && e.key <= '9') {
+        handleDigit(e.key);
+      } else if (e.key === 'Backspace') {
+        handleDelete();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleDigit, handleDelete]);
+
+  return (
+    <motion.div
+      key="pin-lock"
+      initial={{ opacity: 1 }}
+      exit={{ opacity: 0, scale: 1.03, filter: 'blur(8px)' }}
+      transition={{ duration: 0.6, ease: [0.32, 0.72, 0, 1] }}
+      className="fixed inset-0 z-50 mx-auto flex min-h-[100svh] max-w-[430px] flex-col items-center justify-between bg-[#0B0B0C] px-8 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))]"
+    >
+      {/* Еле заметное тёплое радиальное свечение */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-1/2 top-[16%] h-[280px] w-[280px] -translate-x-1/2 rounded-full opacity-100 blur-[90px]"
+        style={{ background: 'radial-gradient(circle, rgba(243,239,230,0.08) 0%, transparent 72%)' }}
+      />
+
+      {/* Верхняя подсказка о наушниках */}
+      <motion.div
+        initial={{ opacity: 0, y: -8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6, ease: [0.32, 0.72, 0, 1] }}
+        className="relative z-10 flex items-center gap-2 rounded-full px-4 py-2 text-[13px] tracking-[0.01em] text-[#F3EFE6]/75 liquid-glass-subtle"
+      >
+        <Headphones className="h-[15px] w-[15px] text-[#B85C5C]" strokeWidth={1.6} />
+        <span>{CONFIG.headphonesLabel}</span>
+      </motion.div>
+
+      {/* Центр: заголовок, подсказка и 4 индикатора */}
+      <div className="relative z-10 flex flex-col items-center">
+        <motion.h1
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.65, delay: 0.06, ease: [0.32, 0.72, 0, 1] }}
+          className="font-serif text-[36px] font-light leading-none tracking-[-0.01em] text-[#F3EFE6]"
+        >
+          {CONFIG.pinTitle}
+        </motion.h1>
+        <p className="mt-2.5 text-[13px] text-[#8C877E]">{CONFIG.pinHint}</p>
+
+        {/* 4 точки-индикатора */}
+        <motion.div
+          animate={shakeControls}
+          className="mt-8 flex items-center gap-4"
+          role="status"
+          aria-live="polite"
+          aria-label={`Введено цифр: ${digits.length} из 4`}
+        >
+          {[0, 1, 2, 3].map((i) => {
+            const filled = i < digits.length;
+            return (
+              <motion.span
+                key={i}
+                animate={{
+                  scale: filled ? 1.15 : 1,
+                  backgroundColor: filled
+                    ? errorMsg
+                      ? '#B85C5C'
+                      : '#F3EFE6'
+                    : 'rgba(243, 239, 230, 0)',
+                  borderColor: errorMsg
+                    ? 'rgba(184, 92, 92, 0.75)'
+                    : filled
+                      ? '#F3EFE6'
+                      : 'rgba(243, 239, 230, 0.35)',
+                }}
+                transition={{ type: 'spring', bounce: 0.25, duration: 0.25 }}
+                className="h-3.5 w-3.5 rounded-full border"
+              />
+            );
+          })}
+        </motion.div>
+
+        <div className="mt-4 h-5 text-center">
+          {errorMsg ? (
+            <motion.p
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="text-[13px] text-[#B85C5C]"
+            >
+              {errorMsg}
+            </motion.p>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Нижняя стеклянная клавиатура */}
+      <div className="relative z-10 grid w-full max-w-[276px] grid-cols-3 justify-items-center gap-y-4">
+        {KEYPAD_ROWS.flat().map((key, idx) => {
+          if (key === '') {
+            return <div key={`empty-${idx}`} className="h-[72px] w-[72px]" />;
+          }
+
+          if (key === 'delete') {
+            return (
+              <motion.button
+                key="delete"
+                type="button"
+                onClick={handleDelete}
+                whileTap={{ scale: 0.92 }}
+                transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
+                aria-label="Удалить последнюю цифру"
+                className="flex h-[72px] w-[72px] items-center justify-center rounded-full text-[#F3EFE6]/70 transition-colors active:text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
+              >
+                <Delete className="h-6 w-6" strokeWidth={1.5} />
+              </motion.button>
+            );
+          }
+
+          return (
+            <motion.button
+              key={key}
+              type="button"
+              onClick={() => handleDigit(key)}
+              whileTap={{ scale: 0.94, backgroundColor: 'rgba(243, 239, 230, 0.16)' }}
+              transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
+              aria-label={`Цифра ${key}`}
+              className="liquid-glass tabular-nums flex h-[72px] w-[72px] select-none items-center justify-center rounded-full text-[28px] font-light text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
+            >
+              {key}
+            </motion.button>
+          );
+        })}
+      </div>
+    </motion.div>
+  );
+}
