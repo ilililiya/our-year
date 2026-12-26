@@ -90,7 +90,25 @@ class AudioManager {
     this.visibilityListenerAttached = false;
   }
 
+  // Убираем «зависшие» видео/голосовые, которые удалены из DOM без события pause
+  // (например, карточка стопки улетела во время воспроизведения) — иначе музыка навсегда остаётся приглушённой.
+  pruneStaleMedia() {
+    let changed = false;
+    this.activeVideos.forEach((vid) => {
+      if (!vid || !vid.isConnected) {
+        this.activeVideos.delete(vid);
+        changed = true;
+      }
+    });
+    if (this.activeVoice && !this.activeVoice.isConnected) {
+      this.activeVoice = null;
+      changed = true;
+    }
+    return changed;
+  }
+
   hasActiveMedia() {
+    this.pruneStaleMedia();
     return this.activeVideos.size > 0 || Boolean(this.activeVoice);
   }
 
@@ -354,6 +372,11 @@ class AudioManager {
   checkCrossfade() {
     if (!this.isMusicRunning || this.userMuted || !this.ctx || !this.activeDeck) return;
     if (this.ctx.state !== 'running') return;
+
+    // Если последнее видео пропало из DOM — возвращаем громкость
+    if (this.pruneStaleMedia() && !this.hasActiveMedia()) {
+      this.rampMusicGain(TARGET_GAIN, 1.0);
+    }
 
     const deck = this.activeDeck;
     if (deck.crossfadeScheduled) return;
