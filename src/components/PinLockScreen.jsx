@@ -8,6 +8,7 @@ import {
   triggerLightHaptic,
   triggerSuccessHaptic,
 } from '../utils/haptics.js';
+import HapticButton from './HapticButton.jsx';
 
 const KEYPAD_ROWS = [
   ['1', '2', '3'],
@@ -56,7 +57,7 @@ export default function PinLockScreen({ onUnlock }) {
 
       if (next.length === 4) {
         if (next === CONFIG.pinCode) {
-          // СИНХРОННО внутри обработчика клика (вне setState-колбэка) — критично для iOS Safari
+          // СИНХРОННО внутри обработчика тапа — критично для iOS Safari и Android Chrome
           triggerSuccessHaptic();
           audioManager.unlockAndPlayMusic();
           audioManager.playSfx('unlock');
@@ -70,7 +71,6 @@ export default function PinLockScreen({ onUnlock }) {
         }
       } else {
         // На первых цифрах заранее разблокируем AudioContext и запускаем декодирование mp3
-        triggerLightHaptic();
         audioManager.primeOnUserGesture();
         audioManager.playSfx('tap');
       }
@@ -80,7 +80,6 @@ export default function PinLockScreen({ onUnlock }) {
 
   const handleDelete = useCallback(() => {
     if (isUnlocking) return;
-    triggerLightHaptic();
     audioManager.playSfx('tap');
     setErrorMsg('');
     const next = digitsRef.current.slice(0, -1);
@@ -215,13 +214,10 @@ export default function PinLockScreen({ onUnlock }) {
 
           if (key === 'delete') {
             return (
-              <motion.button
+              <HapticButton
                 key="delete"
-                type="button"
-                onPointerDown={() => {
-                  setPressedKey('delete');
-                  triggerLightHaptic();
-                }}
+                haptic="light"
+                onPointerDown={() => setPressedKey('delete')}
                 onPointerUp={() => setPressedKey(null)}
                 onPointerCancel={() => setPressedKey(null)}
                 onPointerLeave={() => setPressedKey(null)}
@@ -232,20 +228,17 @@ export default function PinLockScreen({ onUnlock }) {
                 className="flex h-[64px] w-[64px] items-center justify-center rounded-full text-[#F3EFE6]/70 transition-colors active:text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C] sm:h-[72px] sm:w-[72px]"
               >
                 <Delete className="h-6 w-6" strokeWidth={1.5} />
-              </motion.button>
+              </HapticButton>
             );
           }
 
           return (
-            <motion.button
+            <HapticButton
               key={key}
-              type="button"
+              haptic={digits.length < 3 ? 'light' : 'none'}
               onPointerDown={() => {
                 setPressedKey(key);
                 audioManager.primeOnUserGesture();
-                if (digitsRef.current.length < 3) {
-                  triggerLightHaptic();
-                }
               }}
               onPointerUp={() => setPressedKey(null)}
               onPointerCancel={() => setPressedKey(null)}
@@ -262,7 +255,7 @@ export default function PinLockScreen({ onUnlock }) {
               className="liquid-glass tabular-nums flex h-[64px] w-[64px] select-none items-center justify-center rounded-full text-[26px] font-light text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C] sm:h-[72px] sm:w-[72px] sm:text-[28px]"
             >
               {key}
-            </motion.button>
+            </HapticButton>
           );
         })}
       </div>

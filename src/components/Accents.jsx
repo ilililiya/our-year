@@ -5,6 +5,7 @@
 import { motion } from 'framer-motion';
 import { DYNAMIC_ISLAND } from '../data.js';
 import { useEasterEgg } from '../utils/easterEggContext.js';
+import HapticButton from './HapticButton.jsx';
 
 export function OutlineHeart({ className = 'h-3.5 w-3.5 text-[#B85C5C]' }) {
   return (
@@ -54,8 +55,8 @@ export function SectionDivider({ mode = 'heart', hint = '' }) {
         >
           {mode === '26' ? (
             isInteractive26 ? (
-              <motion.button
-                type="button"
+              <HapticButton
+                haptic="none"
                 onClick={triggerEasterEgg}
                 whileTap={{ scale: 0.9 }}
                 transition={{ type: 'spring', stiffness: 520, damping: 28 }}
@@ -63,7 +64,7 @@ export function SectionDivider({ mode = 'heart', hint = '' }) {
                 className="cursor-pointer rounded-full px-2.5 py-1.5 font-serif text-[13px] italic tracking-[0.22em] text-[#8C877E]/85 transition-colors hover:text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
               >
                 · 26 ·
-              </motion.button>
+              </HapticButton>
             ) : (
               <span className="font-serif text-[13px] italic tracking-[0.22em] text-[#8C877E]/80">
                 · 26 ·

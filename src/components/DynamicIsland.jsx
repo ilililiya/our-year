@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { DYNAMIC_ISLAND } from '../data.js';
 import { OutlineHeart } from './Accents.jsx';
+import HapticButton from './HapticButton.jsx';
 
 export default function DynamicIsland({ activeEgg, onDismiss }) {
   const prefersReduced = useReducedMotion();
@@ -12,9 +13,9 @@ export default function DynamicIsland({ activeEgg, onDismiss }) {
     <div className="pointer-events-none fixed inset-x-0 top-[max(14px,env(safe-area-inset-top))] z-50 flex justify-center px-3.5">
       <AnimatePresence>
         {activeEgg && (
-          <motion.button
+          <HapticButton
             key="dynamic-island-pill"
-            type="button"
+            haptic="none"
             onClick={onDismiss}
             aria-label={DYNAMIC_ISLAND.closeAriaLabel}
             role="status"
@@ -70,7 +71,7 @@ export default function DynamicIsland({ activeEgg, onDismiss }) {
                 </motion.span>
               </AnimatePresence>
             </div>
-          </motion.button>
+          </HapticButton>
         )}
       </AnimatePresence>
     </div>,

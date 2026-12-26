@@ -5,6 +5,7 @@ import { audioManager } from '../utils/audioManager.js';
 import { useEasterEgg } from '../utils/easterEggContext.js';
 import { triggerLightHaptic } from '../utils/haptics.js';
 import { OutlineHeart, SectionDivider, Watermark26 } from './Accents.jsx';
+import HapticButton from './HapticButton.jsx';
 import VoiceMessagePlayer from './VoiceMessagePlayer.jsx';
 import OpenWhenSection from './OpenWhenSection.jsx';
 import ScratchCoupon from './ScratchCoupon.jsx';
@@ -85,8 +86,8 @@ export default function LetterAndCoupon() {
         </div>
 
         <div className="relative z-10 mt-6 flex items-center justify-between pt-2">
-          <motion.button
-            type="button"
+          <HapticButton
+            haptic="none"
             onClick={() => triggerEasterEgg?.()}
             whileTap={{ scale: 0.9 }}
             transition={{ type: 'spring', stiffness: 520, damping: 28 }}
@@ -94,7 +95,7 @@ export default function LetterAndCoupon() {
             className="-ml-2 cursor-pointer rounded-full px-2.5 py-1 font-serif text-[13px] italic tracking-[0.2em] text-[#8C877E]/75 transition-colors hover:text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
           >
             · 26 ·
-          </motion.button>
+          </HapticButton>
           <span className="text-[13px] tracking-[0.04em] text-[#8C877E]">{LETTER.ps}</span>
         </div>
 
@@ -110,8 +111,8 @@ export default function LetterAndCoupon() {
 
       {/* Тёплая финальная подпись + кнопка «Наверх ↑» */}
       <footer className="mt-16 flex flex-col items-center text-center">
-        <motion.button
-          type="button"
+        <HapticButton
+          haptic="none"
           onClick={() => triggerEasterEgg?.()}
           whileTap={{ scale: 0.9 }}
           transition={{ type: 'spring', stiffness: 520, damping: 28 }}
@@ -119,13 +120,13 @@ export default function LetterAndCoupon() {
           className="-m-2.5 inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-[#B85C5C]/80 transition-colors hover:text-[#B85C5C] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
         >
           <OutlineHeart className="h-4 w-4" />
-        </motion.button>
+        </HapticButton>
         <p className="mt-3.5 font-serif text-[20px] font-light italic leading-[1.35] text-[#F3EFE6]/85">
           {FOOTER.text}
         </p>
 
-        <motion.button
-          type="button"
+        <HapticButton
+          haptic="none"
           onClick={handleScrollTop}
           whileTap={{ scale: 0.95 }}
           transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
@@ -133,7 +134,7 @@ export default function LetterAndCoupon() {
         >
           <span>{FOOTER.backToTop}</span>
           <ArrowUp className="h-3.5 w-3.5 text-[#B85C5C]" strokeWidth={1.7} />
-        </motion.button>
+        </HapticButton>
       </footer>
     </section>
   );

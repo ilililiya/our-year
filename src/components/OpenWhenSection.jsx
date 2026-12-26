@@ -14,6 +14,7 @@ import { audioManager } from '../utils/audioManager.js';
 import { triggerLightHaptic } from '../utils/haptics.js';
 import { lockBodyScroll } from '../utils/scrollLock.js';
 import { OutlineHeart } from './Accents.jsx';
+import HapticButton from './HapticButton.jsx';
 
 const ICON_MAP = {
   MessageCircleHeart,
@@ -216,15 +217,15 @@ function IosBottomSheet({ item, onClose }) {
               </p>
 
               {/* Кнопка «Закрыть» */}
-              <motion.button
-                type="button"
+              <HapticButton
+                haptic="none"
                 onClick={onClose}
                 whileTap={{ scale: 0.97 }}
                 transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
                 className="liquid-glass-subtle mt-7 flex min-h-[48px] w-full cursor-pointer items-center justify-center rounded-full text-[14px] font-medium text-[#F3EFE6] transition-colors hover:border-[#F3EFE6]/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C]"
               >
                 {OPEN_WHEN.closeLabel}
-              </motion.button>
+              </HapticButton>
             </motion.div>
           </motion.div>
         </div>
@@ -272,9 +273,9 @@ export default function OpenWhenSection() {
         {OPEN_WHEN.items.map((item, idx) => {
           const Icon = ICON_MAP[item.icon] || MessageCircleHeart;
           return (
-            <motion.button
+            <HapticButton
               key={item.id}
-              type="button"
+              haptic="none"
               onClick={() => handleOpen(item)}
               initial={{ opacity: 0, y: 16 }}
               whileInView={{ opacity: 1, y: 0 }}
@@ -297,7 +298,7 @@ export default function OpenWhenSection() {
               <span className="mt-4 block text-[14.5px] font-normal leading-[1.28] text-[#F3EFE6]">
                 {item.title}
               </span>
-            </motion.button>
+            </HapticButton>
           );
         })}
       </div>

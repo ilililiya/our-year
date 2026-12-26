@@ -1,17 +1,36 @@
 /**
- * Многоканальная тактильная вибрация для iOS, Android и Telegram In-App Browser:
- * 1. Telegram WebApp HapticFeedback (если сайт открыт внутри Telegram).
- * 2. Android / стандартный Vibration API с достаточной длительностью импульса (16–40мс),
- *    чтобы мотор реально успевал раскрутиться.
- * 3. iOS Safari 17.4+/18: живой видимый для WebKit <label><input type="checkbox" switch /></label>
- *    (не перекрытый z-index: -1), синхронный .click() по которому запускает Taptic Engine.
- * 4. Психоакустический саб-импульс Web Audio в качестве усиления там, где браузер блокирует вибромотор.
+ * Кроссбраузерная тактильная вибрация:
+ * - iOS 18..26.5+ Safari: реальный прозрачный <input type="checkbox" switch> внутри HapticButton
+ *   (срабатывает от прямого касания пальца даже после патча Apple в iOS 26.5) + фолбэк label.click() для iOS 18..26.4.
+ * - Android Chrome / стандартный Vibration API: импульсы 28–70мс для уверенного запуска ERM/LRA-мотора.
+ * - Telegram Mini App: Telegram.WebApp.HapticFeedback (когда запущено через бота).
+ * - Психоакустический саб-импульс Web Audio для браузеров/WebView, где вибромотор заблокирован.
  */
 import { audioManager } from './audioManager.js';
 
 let iosSwitchLabel = null;
+let cachedIosSwitchSupport = null;
 let lastLightAt = 0;
 let lastScratchAt = 0;
+
+/**
+ * Определяет iPhone/iPad WebKit с поддержкой нативного <input type="checkbox" switch>.
+ */
+export function isIosNativeSwitchSupported() {
+  if (cachedIosSwitchSupport !== null) return cachedIosSwitchSupport;
+  if (typeof document === 'undefined' || typeof navigator === 'undefined') {
+    return false;
+  }
+  try {
+    const input = document.createElement('input');
+    const hasSwitch = 'switch' in input;
+    const isTouch = navigator.maxTouchPoints > 0;
+    cachedIosSwitchSupport = hasSwitch && isTouch;
+  } catch {
+    cachedIosSwitchSupport = false;
+  }
+  return cachedIosSwitchSupport;
+}
 
 export function initHaptics() {
   if (typeof document === 'undefined' || !document.body) return null;
@@ -30,7 +49,6 @@ export function initHaptics() {
   label.htmlFor = 'ios-taptic-switch';
   label.setAttribute('aria-hidden', 'true');
   label.tabIndex = -1;
-  // Невидим для глаза и не перехватывает нажатия, но не скрыт за body и имеет реальную геометрию switch
   Object.assign(label.style, {
     position: 'fixed',
     bottom: '0',
@@ -86,11 +104,11 @@ function vibrateAndroid(pattern) {
 }
 
 /**
- * Лёгкий тактильный щелчок (клавиатура ПИН, главы, переключение режима, свайп, карточки, кнопки).
+ * Лёгкий тактильный щелчок (45мс на Android — уверенно чувствуется на любом вибромоторе).
  */
-export function triggerLightHaptic() {
+export function triggerLightHaptic(skipIosFallback = false) {
   const now = performance.now();
-  if (now - lastLightAt < 28) return;
+  if (now - lastLightAt < 18) return;
   lastLightAt = now;
 
   const tg = getTelegramHaptics();
@@ -102,17 +120,17 @@ export function triggerLightHaptic() {
     }
   }
 
-  const vibrated = vibrateAndroid(24);
-  if (!vibrated) {
+  const vibrated = vibrateAndroid(45);
+  if (!vibrated && !skipIosFallback) {
     pulseIosTaptic();
   }
   audioManager.playTactilePulse('light');
 }
 
 /**
- * Средний акцентный отклик (пуск/пауза видео, голосового и кружочка, переход к главе).
+ * Средний акцентный отклик (65мс на Android).
  */
-export function triggerMediumHaptic() {
+export function triggerMediumHaptic(skipIosFallback = false) {
   const tg = getTelegramHaptics();
   if (tg?.impactOccurred) {
     try {
@@ -122,17 +140,17 @@ export function triggerMediumHaptic() {
     }
   }
 
-  const vibrated = vibrateAndroid(38);
-  if (!vibrated) {
+  const vibrated = vibrateAndroid(65);
+  if (!vibrated && !skipIosFallback) {
     pulseIosTaptic();
   }
   audioManager.playTactilePulse('medium');
 }
 
 /**
- * Отклик ошибки (неверный ПИН-код) — вызывается синхронно в обработчике тапа.
+ * Отклик ошибки (неверный ПИН-код).
  */
-export function triggerErrorHaptic() {
+export function triggerErrorHaptic(skipIosFallback = false) {
   const tg = getTelegramHaptics();
   if (tg?.notificationOccurred) {
     try {
@@ -142,17 +160,17 @@ export function triggerErrorHaptic() {
     }
   }
 
-  const vibrated = vibrateAndroid([36, 48, 36, 48, 36]);
-  if (!vibrated) {
+  const vibrated = vibrateAndroid([65, 50, 65, 50, 65]);
+  if (!vibrated && !skipIosFallback) {
     pulseIosTaptic();
   }
   audioManager.playTactilePulse('medium');
 }
 
 /**
- * Приятный двойной импульс подтверждения (правильный ПИН-код, раскрытие скретч-купона).
+ * Приятный двойной импульс подтверждения (правильный ПИН, раскрытие купона).
  */
-export function triggerSuccessHaptic() {
+export function triggerSuccessHaptic(skipIosFallback = false) {
   const tg = getTelegramHaptics();
   if (tg?.notificationOccurred) {
     try {
@@ -162,19 +180,19 @@ export function triggerSuccessHaptic() {
     }
   }
 
-  const vibrated = vibrateAndroid([26, 45, 40]);
-  if (!vibrated) {
+  const vibrated = vibrateAndroid([50, 55, 70]);
+  if (!vibrated && !skipIosFallback) {
     pulseIosTaptic();
   }
   audioManager.playTactilePulse('medium');
 }
 
 /**
- * Мягкий троттленный отклик каждые ~60мс при стирании скретч-карточки.
+ * Троттленный тактильный отклик каждые ~75мс при стирании скретч-карточки (28мс на Android).
  */
 export function triggerScratchHaptic() {
   const now = performance.now();
-  if (now - lastScratchAt < 60) return;
+  if (now - lastScratchAt < 75) return;
   lastScratchAt = now;
 
   const tg = getTelegramHaptics();
@@ -186,7 +204,7 @@ export function triggerScratchHaptic() {
     }
   }
 
-  const vibrated = vibrateAndroid(16);
+  const vibrated = vibrateAndroid(28);
   if (!vibrated) {
     pulseIosTaptic();
   }

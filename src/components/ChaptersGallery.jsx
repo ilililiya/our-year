@@ -5,6 +5,7 @@ import { CHAPTERS } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
 import { triggerLightHaptic, triggerMediumHaptic } from '../utils/haptics.js';
 import { OutlineHeart, Watermark26 } from './Accents.jsx';
+import HapticButton from './HapticButton.jsx';
 import PhotoStack from './PhotoStack.jsx';
 
 const ALL_ITEMS_COUNT = CHAPTERS.reduce((sum, ch) => sum + ch.items.length, 0);
@@ -60,16 +61,15 @@ function ChapterGridView({
           const isViewed = viewedIds.has(item.id);
 
           return (
-            <motion.button
+            <HapticButton
               key={item.id}
               ref={(el) => {
                 if (el) tileRefs.current.set(item.id, el);
                 else tileRefs.current.delete(item.id);
               }}
               data-item-id={item.id}
-              type="button"
+              haptic="light"
               onClick={() => {
-                triggerLightHaptic();
                 audioManager.playSfx('tap');
                 onMarkViewed?.(item.id);
                 onOpenLightbox(chapter.items, idx, true);
@@ -122,7 +122,7 @@ function ChapterGridView({
                   </div>
                 </div>
               )}
-            </motion.button>
+            </HapticButton>
           );
         })}
       </div>
@@ -130,33 +130,27 @@ function ChapterGridView({
       {/* Удобная кнопка перехода дальше прямо внизу сетки */}
       <div className="mt-6 flex justify-center">
         {allArchiveViewed ? (
-          <motion.button
-            type="button"
-            onClick={() => {
-              triggerMediumHaptic();
-              onOpenContinuation(false);
-            }}
+          <HapticButton
+            haptic="medium"
+            onClick={() => onOpenContinuation(false)}
             whileTap={{ scale: 0.96 }}
             transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
             className="liquid-glass-accent inline-flex min-h-[48px] items-center gap-2 rounded-full px-6 py-2.5 text-[14px] font-medium text-[#F3EFE6]"
           >
             <span>{continuationUnlocked ? 'К любимому кружочку' : 'Открыть продолжение'}</span>
             <ArrowDown className="h-4 w-4 text-[#B85C5C]" strokeWidth={1.8} />
-          </motion.button>
+          </HapticButton>
         ) : nextIncompleteChapter ? (
-          <motion.button
-            type="button"
-            onClick={() => {
-              triggerMediumHaptic();
-              onGoToChapter(nextIncompleteChapter.idx);
-            }}
+          <HapticButton
+            haptic="medium"
+            onClick={() => onGoToChapter(nextIncompleteChapter.idx)}
             whileTap={{ scale: 0.96 }}
             transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
             className="liquid-glass-accent inline-flex min-h-[46px] items-center gap-2 rounded-full px-6 py-2.5 text-[14px] font-medium text-[#F3EFE6]"
           >
             <span>Дальше · {nextIncompleteChapter.tabLabel}</span>
             <ArrowRight className="h-4 w-4 text-[#B85C5C]" strokeWidth={1.8} />
-          </motion.button>
+          </HapticButton>
         ) : null}
       </div>
     </motion.div>
@@ -413,10 +407,10 @@ export default function ChaptersGallery({
           const chapterName = nameParts.join(' · ') || stat.tabLabel;
 
           return (
-            <motion.button
+            <HapticButton
               key={stat.id}
-              type="button"
               role="tab"
+              haptic="none"
               aria-selected={isActive}
               onClick={() => handleSelectChapter(idx)}
               whileTap={{ scale: 0.97 }}
@@ -503,7 +497,7 @@ export default function ChaptersGallery({
                   }`}
                 />
               </span>
-            </motion.button>
+            </HapticButton>
           );
         })}
       </div>
@@ -546,9 +540,9 @@ export default function ChaptersGallery({
             ].map(({ id, label, Icon }) => {
               const selected = viewMode === id;
               return (
-                <button
+                <HapticButton
                   key={id}
-                  type="button"
+                  haptic="none"
                   onClick={() => handleChangeViewMode(id)}
                   aria-pressed={selected}
                   className={`relative inline-flex min-h-[32px] cursor-pointer items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C] ${
@@ -565,7 +559,7 @@ export default function ChaptersGallery({
                   )}
                   <Icon className="relative z-10 h-3.5 w-3.5" strokeWidth={1.7} />
                   <span className="relative z-10">{label}</span>
-                </button>
+                </HapticButton>
               );
             })}
           </div>
@@ -660,8 +654,8 @@ export default function ChaptersGallery({
                   <OutlineHeart className="h-3.5 w-3.5" />
                   <span>Весь архив просмотрен</span>
                 </div>
-                <motion.button
-                  type="button"
+                <HapticButton
+                  haptic="none"
                   onClick={() => handleOpenNextSection(false)}
                   whileTap={{ scale: 0.96 }}
                   transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
@@ -669,7 +663,7 @@ export default function ChaptersGallery({
                 >
                   <span>Открыть продолжение</span>
                   <ArrowDown className="h-4 w-4 text-[#B85C5C]" strokeWidth={1.8} />
-                </motion.button>
+                </HapticButton>
                 <p className="mt-3 text-[12px] text-[#8C877E]">
                   Дальше — любимый кружочек, письмо, послания и секретный бонус
                 </p>

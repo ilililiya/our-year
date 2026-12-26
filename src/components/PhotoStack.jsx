@@ -21,6 +21,7 @@ import {
 import { audioManager } from '../utils/audioManager.js';
 import { triggerLightHaptic, triggerMediumHaptic } from '../utils/haptics.js';
 import { OutlineHeart } from './Accents.jsx';
+import HapticButton from './HapticButton.jsx';
 
 // Кэш предзагруженных URL, чтобы не пересоздавать Image() при свайпах
 const PRELOADED_URLS = new Set();
@@ -727,48 +728,39 @@ function ChapterCompleteCard({
 
       <div className="mt-7 flex w-full flex-col items-center gap-3">
         {allArchiveViewed ? (
-          <motion.button
-            type="button"
-            onClick={() => {
-              triggerMediumHaptic();
-              onOpenContinuation();
-            }}
+          <HapticButton
+            haptic="medium"
+            onClick={() => onOpenContinuation()}
             whileTap={{ scale: 0.96 }}
             transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
             className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border border-[#B85C5C]/40 bg-[#B85C5C]/20 px-6 text-[14px] font-medium text-[#F3EFE6] shadow-[0_10px_28px_rgba(184,92,92,0.18)]"
           >
             <span>{continuationUnlocked ? 'К любимому кружочку' : 'Открыть продолжение'}</span>
             <ArrowDown className="h-4 w-4 text-[#F3EFE6]" strokeWidth={1.7} />
-          </motion.button>
+          </HapticButton>
         ) : nextIncompleteChapter ? (
-          <motion.button
-            type="button"
-            onClick={() => {
-              triggerMediumHaptic();
-              onGoToChapter(nextIncompleteChapter.idx);
-            }}
+          <HapticButton
+            haptic="medium"
+            onClick={() => onGoToChapter(nextIncompleteChapter.idx)}
             whileTap={{ scale: 0.96 }}
             transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
             className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border border-[#B85C5C]/40 bg-[#B85C5C]/20 px-6 text-[14px] font-medium text-[#F3EFE6] shadow-[0_10px_28px_rgba(184,92,92,0.18)]"
           >
             <span>Перейти · {nextIncompleteChapter.tabLabel}</span>
             <ArrowRight className="h-4 w-4 shrink-0 text-[#F3EFE6]" strokeWidth={1.7} />
-          </motion.button>
+          </HapticButton>
         ) : null}
 
-        <motion.button
-          type="button"
-          onClick={() => {
-            triggerLightHaptic();
-            onRestartChapter();
-          }}
+        <HapticButton
+          haptic="light"
+          onClick={() => onRestartChapter()}
           whileTap={{ scale: 0.96 }}
           transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
           className="inline-flex min-h-[42px] items-center gap-2 rounded-full px-4 text-[13px] text-[#8C877E] transition-colors hover:text-[#F3EFE6]"
         >
           <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.6} />
           <span>Посмотреть ещё раз</span>
-        </motion.button>
+        </HapticButton>
       </div>
     </motion.div>
   );
@@ -1053,8 +1045,8 @@ export default function PhotoStack({
 
       {/* Кнопки Вперёд / Назад + счётчик */}
       <div className="mt-3 flex w-full max-w-[340px] items-center justify-between">
-        <motion.button
-          type="button"
+        <HapticButton
+          haptic="none"
           onClick={handlePrevBtn}
           disabled={!isFinished && safeIndex === 0}
           whileTap={{ scale: 0.92 }}
@@ -1063,7 +1055,7 @@ export default function PhotoStack({
           className="liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-[#F3EFE6] transition-opacity disabled:opacity-30"
         >
           <ChevronLeft className="h-5 w-5" strokeWidth={1.6} />
-        </motion.button>
+        </HapticButton>
 
         <div className="tabular-nums text-[13px] tracking-[0.14em] text-[#8C877E]">
           {isFinished ? (
@@ -1077,8 +1069,8 @@ export default function PhotoStack({
           )}
         </div>
 
-        <motion.button
-          type="button"
+        <HapticButton
+          haptic="none"
           onClick={handleNextBtn}
           disabled={isFinished}
           whileTap={{ scale: 0.92 }}
@@ -1087,7 +1079,7 @@ export default function PhotoStack({
           className="liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-[#F3EFE6] transition-opacity disabled:opacity-30"
         >
           <ChevronRight className="h-5 w-5" strokeWidth={1.6} />
-        </motion.button>
+        </HapticButton>
       </div>
 
       {/* Интерактивная лента миниатюр (iOS Photos Scrubber) для быстрого перехода к любому кадру */}
@@ -1101,12 +1093,12 @@ export default function PhotoStack({
           const isViewed = viewedIds?.has(item.id);
           const thumbSrc = item.type === 'video' ? item.poster : item.src;
           return (
-            <motion.button
+            <HapticButton
               key={item.id}
               ref={(el) => {
                 thumbRefs.current[idx] = el;
               }}
-              type="button"
+              haptic="none"
               onClick={() => handleJumpToThumb(idx)}
               whileTap={{ scale: 0.92 }}
               transition={{ type: 'spring', stiffness: 520, damping: 32 }}
@@ -1135,7 +1127,7 @@ export default function PhotoStack({
                   <Play className="h-2.5 w-2.5 text-[#F3EFE6]" fill="currentColor" />
                 </span>
               )}
-            </motion.button>
+            </HapticButton>
           );
         })}
       </div>
@@ -1143,17 +1135,14 @@ export default function PhotoStack({
       {/* Быстрый переход к следующей непросмотренной главе */}
       <AnimatePresence>
         {!isFinished && isCurrentChapterComplete && nextIncompleteChapter && (
-          <motion.button
+          <HapticButton
             key={`quick-next-${nextIncompleteChapter.idx}`}
-            type="button"
+            haptic="medium"
             initial={{ opacity: 0, y: 10, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.97 }}
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            onClick={() => {
-              triggerMediumHaptic();
-              onGoToChapter(nextIncompleteChapter.idx);
-            }}
+            onClick={() => onGoToChapter(nextIncompleteChapter.idx)}
             whileTap={{ scale: 0.97 }}
             className="liquid-glass-accent mt-5 inline-flex min-h-[46px] items-center gap-2.5 rounded-full px-6 py-2.5 text-[14px] font-medium text-[#F3EFE6]"
           >
@@ -1161,7 +1150,7 @@ export default function PhotoStack({
             <span className="text-[#8C877E]">·</span>
             <span className="text-[#F3EFE6]/80">{nextIncompleteChapter.tabLabel}</span>
             <ArrowRight className="h-4 w-4 text-[#B85C5C]" strokeWidth={1.7} />
-          </motion.button>
+          </HapticButton>
         )}
       </AnimatePresence>
     </div>

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { useReducedMotion } from 'framer-motion';
 import { Pause, Play } from 'lucide-react';
 import { VOICE_MESSAGE } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
-import { triggerLightHaptic, triggerMediumHaptic } from '../utils/haptics.js';
+import { triggerLightHaptic } from '../utils/haptics.js';
+import HapticButton from './HapticButton.jsx';
 
 function formatTime(sec) {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -98,7 +99,6 @@ export default function VoiceMessagePlayer() {
   const togglePlay = () => {
     const el = audioRef.current;
     if (!el || unavailable) return;
-    triggerMediumHaptic();
 
     if (el.paused) {
       audioManager.onVoicePlay(el);
@@ -244,8 +244,8 @@ export default function VoiceMessagePlayer() {
       {/* Компактный стеклянный плеер в стиле iOS / Telegram voice note */}
       <div className="mt-2.5 flex items-center gap-3 rounded-[20px] border border-[#F3EFE6]/12 bg-[#0B0B0C]/45 px-3 py-2.5 shadow-[inset_0_1px_0_rgba(243,239,230,0.07)]">
         {/* Круглая кнопка Play / Pause (44x44px HIG touch target) */}
-        <motion.button
-          type="button"
+        <HapticButton
+          haptic="medium"
           onClick={togglePlay}
           disabled={unavailable}
           whileTap={unavailable ? undefined : { scale: 0.92 }}
@@ -270,7 +270,7 @@ export default function VoiceMessagePlayer() {
           ) : (
             <Play className="ml-0.5 h-[18px] w-[18px]" fill="currentColor" strokeWidth={1.5} />
           )}
-        </motion.button>
+        </HapticButton>
 
         {/* Звуковая волна из 28 столбиков с перемоткой тапом и свайпом */}
         <div
