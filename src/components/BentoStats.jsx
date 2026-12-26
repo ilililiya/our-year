@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, useInView, useReducedMotion } from 'framer-motion';
+import { ArrowDown } from 'lucide-react';
 import { BENTO_STATS, QUOTE, RINK_BRIDGE } from '../data.js';
 import { triggerLightHaptic } from '../utils/haptics.js';
 import { OutlineHeart, SectionDivider, Watermark26 } from './Accents.jsx';
@@ -135,12 +136,13 @@ export default function BentoStats() {
         transition={{ duration: 0.88, ease: [0.22, 1, 0.36, 1] }}
         className="px-4 py-16 text-center"
       >
-        <p className="font-serif text-[27px] font-light italic leading-[1.32] tracking-[-0.01em] text-[#F3EFE6]/92">
+        <p className="font-serif text-[27px] font-light italic leading-[1.32] tracking-[-0.01em] text-[#F3EFE6]/[0.92]">
           «{RINK_BRIDGE}»
         </p>
         <div className="mt-6 flex items-center justify-center gap-2 text-[11px] uppercase tracking-[0.2em] text-[#8C877E]/75">
           <OutlineHeart className="h-3 w-3 text-[#B85C5C]/70" />
-          <span>Листай дальше ↓</span>
+          <span>Листай дальше</span>
+          <ArrowDown className="h-3 w-3 text-[#B85C5C]/80" strokeWidth={1.6} />
         </div>
       </motion.div>
     </section>

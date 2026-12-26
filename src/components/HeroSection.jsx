@@ -42,12 +42,61 @@ function computeElapsed() {
 
 const LiveTimer = memo(function LiveTimer({ prefersReduced }) {
   const [elapsed, setElapsed] = useState(computeElapsed);
+  const timerRef = useRef(null);
 
   useEffect(() => {
-    const id = setInterval(() => {
+    let intervalId = null;
+    let isVisibleOnScreen = true;
+
+    const stopTicking = () => {
+      if (intervalId) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+    };
+
+    const startTicking = () => {
+      stopTicking();
       setElapsed(computeElapsed());
-    }, 1000);
-    return () => clearInterval(id);
+      if (isVisibleOnScreen && !document.hidden) {
+        intervalId = setInterval(() => {
+          setElapsed(computeElapsed());
+        }, 1000);
+      }
+    };
+
+    startTicking();
+
+    let observer = null;
+    if (typeof IntersectionObserver !== 'undefined' && timerRef.current) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          isVisibleOnScreen = Boolean(entries[0]?.isIntersecting);
+          if (isVisibleOnScreen && !document.hidden) {
+            startTicking();
+          } else {
+            stopTicking();
+          }
+        },
+        { threshold: 0.05 }
+      );
+      observer.observe(timerRef.current);
+    }
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        stopTicking();
+      } else if (isVisibleOnScreen) {
+        startTicking();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      stopTicking();
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, []);
 
   const timeCells = [
@@ -74,7 +123,7 @@ const LiveTimer = memo(function LiveTimer({ prefersReduced }) {
   ];
 
   return (
-    <>
+    <div ref={timerRef}>
       <div className="grid grid-cols-4 gap-2">
         {timeCells.map((cell) => (
           <div
@@ -119,7 +168,7 @@ const LiveTimer = memo(function LiveTimer({ prefersReduced }) {
           </div>
         </motion.div>
       )}
-    </>
+    </div>
   );
 });
 
@@ -168,7 +217,7 @@ export default function HeroSection() {
         <p className="text-[12px] uppercase tracking-[0.22em] text-[#8C877E]">
           {CONFIG.startDateLabel}
         </p>
-        <h1 className="mt-2 w-full font-serif text-[clamp(3.85rem,19vw,5.4rem)] font-light leading-[0.86] tracking-[-0.03em] text-[#F3EFE6]">
+        <h1 className="mt-2 w-full whitespace-nowrap font-serif text-[clamp(3.35rem,18vw,5.25rem)] font-light leading-[0.86] tracking-[-0.03em] text-[#F3EFE6]">
           НАШ ГОД
         </h1>
       </motion.div>
@@ -186,7 +235,8 @@ export default function HeroSection() {
           alt="Мы вместе"
           draggable="false"
           decoding="async"
-          className="h-[68svh] max-h-[610px] w-auto select-none object-contain object-bottom drop-shadow-[0_18px_48px_rgba(0,0,0,0.65)]"
+          fetchPriority="high"
+          className="h-[68svh] max-h-[610px] w-auto select-none object-contain object-bottom"
         />
       </motion.div>
 

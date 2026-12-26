@@ -23,11 +23,22 @@ export default function PinLockScreen({ onUnlock }) {
   const [errorMsg, setErrorMsg] = useState('');
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [pressedKey, setPressedKey] = useState(null);
+  const errorTimerRef = useRef(null);
+  const unlockTimerRef = useRef(null);
   const shakeControls = useAnimationControls();
 
   useEffect(() => {
-    // Заранее начинаем загрузку mp3, чтобы на 4-й цифре старт был мгновенным и плавным
+    // Заранее начинаем загрузку mp3 и декодирование hero-фото, чтобы разблокировка прошла мгновенно
     audioManager.prefetchMusic();
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = CONFIG.heroPhotoSrc;
+    img.decode?.().catch(() => {});
+
+    return () => {
+      if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
+      if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
+    };
   }, []);
 
   const triggerError = useCallback(() => {
@@ -38,9 +49,11 @@ export default function PinLockScreen({ onUnlock }) {
       x: [0, -12, 12, -8, 8, -4, 4, 0],
       transition: { duration: 0.44, ease: [0.36, 0.07, 0.19, 0.97] },
     });
-    setTimeout(() => {
+    if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
+    errorTimerRef.current = setTimeout(() => {
       digitsRef.current = '';
       setDigits('');
+      errorTimerRef.current = null;
     }, 360);
   }, [shakeControls]);
 
@@ -62,7 +75,9 @@ export default function PinLockScreen({ onUnlock }) {
           audioManager.unlockAndPlayMusic();
           audioManager.playSfx('unlock');
           setIsUnlocking(true);
-          setTimeout(() => {
+          if (unlockTimerRef.current) clearTimeout(unlockTimerRef.current);
+          unlockTimerRef.current = setTimeout(() => {
+            unlockTimerRef.current = null;
             onUnlock();
           }, 240);
         } else {
@@ -105,7 +120,7 @@ export default function PinLockScreen({ onUnlock }) {
       initial={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 1.04 }}
       transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-      className={`fixed inset-0 z-50 mx-auto flex min-h-[100svh] max-w-[430px] flex-col items-center justify-between overflow-y-auto bg-[#0B0B0C] px-8 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(2.5rem,env(safe-area-inset-top))] ${
+      className={`fixed inset-0 z-50 mx-auto flex min-h-[100svh] max-w-[430px] flex-col items-center justify-between gap-4 overflow-y-auto bg-[#0B0B0C] px-8 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(2.5rem,env(safe-area-inset-top))] ${
         isUnlocking ? 'pointer-events-none' : ''
       }`}
     >
@@ -244,17 +259,18 @@ export default function PinLockScreen({ onUnlock }) {
               onPointerCancel={() => setPressedKey(null)}
               onPointerLeave={() => setPressedKey(null)}
               onClick={() => handleDigit(key)}
-              animate={{
-                scale: isPressed ? 0.92 : 1,
-                backgroundColor: isPressed
-                  ? 'rgba(243, 239, 230, 0.18)'
-                  : 'rgba(24, 24, 27, 0.72)',
-              }}
+              animate={{ scale: isPressed ? 0.92 : 1 }}
               transition={{ type: 'spring', stiffness: 620, damping: 34 }}
               aria-label={`Цифра ${key}`}
-              className="liquid-glass tabular-nums flex h-[64px] w-[64px] select-none items-center justify-center rounded-full text-[26px] font-light text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C] sm:h-[72px] sm:w-[72px] sm:text-[28px]"
+              className="liquid-glass tabular-nums relative flex h-[64px] w-[64px] select-none items-center justify-center overflow-hidden rounded-full text-[26px] font-light text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C] sm:h-[72px] sm:w-[72px] sm:text-[28px]"
             >
-              {key}
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 rounded-full bg-[#F3EFE6]/[0.16] transition-opacity duration-100 ${
+                  isPressed ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+              <span className="relative z-10">{key}</span>
             </HapticButton>
           );
         })}

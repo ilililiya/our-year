@@ -65,7 +65,7 @@ function IosBottomSheet({ item, onClose }) {
 
   const handlePointerDown = (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (e.target.closest('button, a')) return;
+    if (e.target.closest('button, a, label, input')) return;
 
     dragRef.current = {
       activeId: e.pointerId,
@@ -149,7 +149,7 @@ function IosBottomSheet({ item, onClose }) {
           key="open-when-sheet-root"
           className="fixed inset-0 z-[75] flex items-end justify-center"
         >
-          {/* Затемнённый фон с blur */}
+          {/* Затемнённый фон без двойного blur для стабильных 120 FPS при перетаскивании */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -158,7 +158,7 @@ function IosBottomSheet({ item, onClose }) {
             style={{ backgroundColor: scrimBg }}
             onClick={onClose}
             aria-hidden="true"
-            className="fixed inset-0 overscroll-contain backdrop-blur-sm"
+            className="fixed inset-0 overscroll-contain"
           />
 
           {/* Внешний слой отвечает за пружинный въезд/выезд шторки без конфликта с MotionValue */}
@@ -286,7 +286,7 @@ export default function OpenWhenSection() {
                 delay: idx * 0.045,
                 ease: [0.22, 1, 0.36, 1],
               }}
-              className="liquid-glass group relative flex min-h-[120px] cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] p-4 text-left transition-colors hover:border-[#F3EFE6]/16 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C]"
+              className="liquid-glass group relative flex min-h-[120px] cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] p-4 text-left transition-colors hover:border-[#F3EFE6]/[0.16] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C]"
             >
               <span
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F3EFE6]/10 bg-[#F3EFE6]/[0.045] text-[#B85C5C] transition-colors group-hover:border-[#B85C5C]/30 group-hover:bg-[#B85C5C]/10"

@@ -12,6 +12,36 @@ import { audioManager } from '../utils/audioManager.js';
 import { triggerLightHaptic } from '../utils/haptics.js';
 import { lockBodyScroll } from '../utils/scrollLock.js';
 import { OutlineHeart } from './Accents.jsx';
+import HapticButton from './HapticButton.jsx';
+
+function LightboxVideo({ src, poster }) {
+  const videoRef = useRef(null);
+
+  useEffect(() => {
+    const vid = videoRef.current;
+    return () => {
+      if (vid) {
+        if (!vid.paused) vid.pause();
+        audioManager.onVideoStop(vid);
+      }
+    };
+  }, []);
+
+  return (
+    <video
+      ref={videoRef}
+      src={src}
+      poster={poster}
+      controls
+      playsInline
+      autoPlay
+      onPlay={(e) => audioManager.onVideoPlay(e.currentTarget)}
+      onPause={(e) => audioManager.onVideoStop(e.currentTarget)}
+      onEnded={(e) => audioManager.onVideoStop(e.currentTarget)}
+      className="max-h-[74svh] w-full rounded-[20px] object-contain"
+    />
+  );
+}
 
 function project(velocityPxPerSec, decelerationRate = 0.99) {
   return ((velocityPxPerSec / 1000) * decelerationRate) / (1 - decelerationRate);
@@ -59,6 +89,7 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
   const backdropBg = useTransform(backdropAlpha, (a) => `rgba(11, 11, 12, ${a})`);
   const mediaDragScale = useTransform(dragY, [-240, 0, 240], [0.88, 1, 0.88]);
 
+  const isSwipingOutRef = useRef(false);
   const gestureRef = useRef({
     activeId: null,
     axis: null, // 'x' | 'y'
@@ -89,17 +120,20 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
     });
   }, [isOpen, hasMultiple, index, items]);
 
-  const handleClose = useCallback(() => {
-    triggerLightHaptic();
-    onClose();
-  }, [onClose]);
+  const handleClose = useCallback(
+    (withHaptic = true) => {
+      if (withHaptic) triggerLightHaptic();
+      onClose();
+    },
+    [onClose]
+  );
 
   const handlePrev = useCallback(
-    (e) => {
+    (e, withHaptic = true) => {
       e?.stopPropagation();
       if (!hasMultiple) return;
       setDirection(-1);
-      triggerLightHaptic();
+      if (withHaptic) triggerLightHaptic();
       audioManager.playSfx('swipe');
       onChangeIndex((index - 1 + items.length) % items.length);
     },
@@ -107,11 +141,11 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
   );
 
   const handleNext = useCallback(
-    (e) => {
+    (e, withHaptic = true) => {
       e?.stopPropagation();
       if (!hasMultiple) return;
       setDirection(1);
-      triggerLightHaptic();
+      if (withHaptic) triggerLightHaptic();
       audioManager.playSfx('swipe');
       onChangeIndex((index + 1) % items.length);
     },
@@ -140,6 +174,7 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
   }, [isOpen, hasMultiple, handleClose, handlePrev, handleNext]);
 
   const handlePointerDown = (e) => {
+    if (isSwipingOutRef.current) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     gestureRef.current = {
       activeId: e.pointerId,
@@ -151,6 +186,7 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
   };
 
   const handlePointerMove = (e) => {
+    if (isSwipingOutRef.current) return;
     const g = gestureRef.current;
     if (g.activeId !== e.pointerId) return;
 
@@ -211,13 +247,27 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
       const curX = dragX.get();
       const projected = curX + project(vx, 0.99) * 0.38;
       if (projected < -75 || curX < -68) {
-        dragX.set(0);
-        handleNext();
+        isSwipingOutRef.current = true;
+        animate(dragX, -260, {
+          duration: prefersReduced ? 0.01 : 0.11,
+          ease: [0.32, 0.72, 0, 1],
+        }).then(() => {
+          dragX.set(0);
+          isSwipingOutRef.current = false;
+          handleNext(null, true);
+        });
         return;
       }
       if (projected > 75 || curX > 68) {
-        dragX.set(0);
-        handlePrev();
+        isSwipingOutRef.current = true;
+        animate(dragX, 260, {
+          duration: prefersReduced ? 0.01 : 0.11,
+          ease: [0.32, 0.72, 0, 1],
+        }).then(() => {
+          dragX.set(0);
+          isSwipingOutRef.current = false;
+          handlePrev(null, true);
+        });
         return;
       }
     }
@@ -243,16 +293,19 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
           aria-label="Просмотр фотографии"
         >
           {/* Кнопка закрытия */}
-          <motion.button
-            type="button"
-            onClick={handleClose}
+          <HapticButton
+            haptic="light"
+            onClick={(e) => {
+              e?.stopPropagation?.();
+              handleClose(false);
+            }}
             whileTap={{ scale: 0.92 }}
             transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
             aria-label="Закрыть просмотр"
             className="liquid-glass-float absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-20 flex h-11 w-11 items-center justify-center rounded-full text-[#F3EFE6]"
           >
             <X className="h-5 w-5" strokeWidth={1.6} />
-          </motion.button>
+          </HapticButton>
 
           {/* Счётчик (с названием текущей главы при сквозном листании архива) */}
           {hasMultiple && (
@@ -304,16 +357,10 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
                 className="flex max-h-full w-full items-center justify-center will-change-transform"
               >
                 {current.type === 'video' ? (
-                  <video
+                  <LightboxVideo
+                    key={current.id}
                     src={current.src}
                     poster={current.poster}
-                    controls
-                    playsInline
-                    autoPlay
-                    onPlay={(e) => audioManager.onVideoPlay(e.currentTarget)}
-                    onPause={(e) => audioManager.onVideoStop(e.currentTarget)}
-                    onEnded={(e) => audioManager.onVideoStop(e.currentTarget)}
-                    className="max-h-[74svh] w-full rounded-[20px] object-contain"
                   />
                 ) : (
                   <img
@@ -350,26 +397,26 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
           {/* Навигация */}
           {hasMultiple && (
             <div className="mt-4 flex items-center gap-4">
-              <motion.button
-                type="button"
-                onClick={handlePrev}
+              <HapticButton
+                haptic="light"
+                onClick={(e) => handlePrev(e, false)}
                 whileTap={{ scale: 0.92 }}
                 transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
                 aria-label="Предыдущее фото"
                 className="liquid-glass-float flex h-11 w-11 items-center justify-center rounded-full text-[#F3EFE6]"
               >
                 <ChevronLeft className="h-5 w-5" strokeWidth={1.6} />
-              </motion.button>
-              <motion.button
-                type="button"
-                onClick={handleNext}
+              </HapticButton>
+              <HapticButton
+                haptic="light"
+                onClick={(e) => handleNext(e, false)}
                 whileTap={{ scale: 0.92 }}
                 transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
                 aria-label="Следующее фото"
                 className="liquid-glass-float flex h-11 w-11 items-center justify-center rounded-full text-[#F3EFE6]"
               >
                 <ChevronRight className="h-5 w-5" strokeWidth={1.6} />
-              </motion.button>
+              </HapticButton>
             </div>
           )}
         </motion.div>

@@ -80,11 +80,32 @@ export default function ScratchCoupon() {
   useEffect(() => {
     paintCover();
     if (revealed || typeof ResizeObserver === 'undefined' || !containerRef.current) return;
-    const observer = new ResizeObserver(() => {
-      paintCover();
+    const observer = new ResizeObserver((entries) => {
+      if (clearedCountRef.current > 0) return;
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      if (
+        Math.abs(rect.width - sizeRef.current.width) > 2 ||
+        Math.abs(rect.height - sizeRef.current.height) > 2
+      ) {
+        paintCover();
+      }
     });
     observer.observe(containerRef.current);
     return () => observer.disconnect();
+  }, [paintCover, revealed]);
+
+  useEffect(() => {
+    if (revealed) return;
+    let cancelled = false;
+    document.fonts?.ready?.then(() => {
+      if (!cancelled && clearedCountRef.current === 0) {
+        paintCover();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [paintCover, revealed]);
 
   // O(1) учёт стёртой площади в памяти без синхронных getImageData (0 тормозов на Android GPU!)
@@ -260,6 +281,16 @@ export default function ScratchCoupon() {
         {/* Скретч-слой на HTML5 Canvas с 120Hz coalesced Bezier сглаживанием */}
         <motion.canvas
           ref={canvasRef}
+          tabIndex={revealed ? -1 : 0}
+          onKeyDown={(e) => {
+            if (revealed) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setRevealed(true);
+              audioManager.playSfx('reveal');
+              triggerRevealHaptic();
+            }
+          }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerEnd}
@@ -271,7 +302,7 @@ export default function ScratchCoupon() {
             touchAction: 'none',
             pointerEvents: revealed ? 'none' : 'auto',
           }}
-          className="absolute inset-0 h-full w-full cursor-pointer select-none"
+          className="absolute inset-0 h-full w-full cursor-pointer select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#B85C5C]"
           aria-label="Сотри защитный слой пальцем, чтобы открыть купон"
         />
       </div>

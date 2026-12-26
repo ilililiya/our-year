@@ -5,6 +5,7 @@ import { CIRCLE_VIDEO } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
 import { triggerMediumHaptic } from '../utils/haptics.js';
 import { OutlineHeart } from './Accents.jsx';
+import HapticButton from './HapticButton.jsx';
 
 const RING_SIZE = 296;
 const STROKE = 2.5;
@@ -16,8 +17,9 @@ export default function CircleVideo() {
   const videoRef = useRef(null);
   const ringCircleRef = useRef(null);
   const flashTimerRef = useRef(null);
+  const flashSeqRef = useRef(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [flashIcon, setFlashIcon] = useState(null);
+  const [flashState, setFlashState] = useState(null);
 
   const setRingProgress = (ratio) => {
     if (ringCircleRef.current) {
@@ -72,9 +74,10 @@ export default function CircleVideo() {
 
   const triggerFlash = (iconName) => {
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-    setFlashIcon(iconName);
+    flashSeqRef.current += 1;
+    setFlashState({ icon: iconName, seq: flashSeqRef.current });
     flashTimerRef.current = setTimeout(() => {
-      setFlashIcon(null);
+      setFlashState(null);
     }, 400);
   };
 
@@ -111,13 +114,13 @@ export default function CircleVideo() {
       </h3>
 
       {/* Идеально круглый плеер с тонким кольцом прогресса по окружности */}
-      <motion.button
-        type="button"
+      <HapticButton
+        haptic="none"
         onClick={togglePlay}
         whileTap={{ scale: 0.975 }}
         transition={{ type: 'spring', bounce: 0, duration: 0.18 }}
         aria-label={isPlaying ? 'Поставить кружочек на паузу' : 'Воспроизвести кружочек'}
-        className="relative mt-8 flex h-[296px] w-[296px] items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B85C5C]"
+        className="relative mt-8 flex h-[296px] w-[296px] cursor-pointer items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B85C5C]"
       >
         {/* Дышащее радиальное свечение (0 GPU blur-проходов) во время воспроизведения */}
         <motion.div
@@ -204,9 +207,9 @@ export default function CircleVideo() {
 
           {/* Короткий 400мс всплывающий индикатор при тапе */}
           <AnimatePresence>
-            {flashIcon && (
+            {flashState && (
               <motion.div
-                key={`${flashIcon}-${Date.now()}`}
+                key={flashState.seq}
                 initial={{ opacity: 0, scale: 0.85 }}
                 animate={{ opacity: 0.92, scale: 1 }}
                 exit={{ opacity: 0, scale: 1.08 }}
@@ -214,7 +217,7 @@ export default function CircleVideo() {
                 className="pointer-events-none absolute inset-0 flex items-center justify-center"
               >
                 <span className="liquid-glass-float flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
-                  {flashIcon === 'pause' ? (
+                  {flashState.icon === 'pause' ? (
                     <Pause className="h-5 w-5" strokeWidth={1.6} />
                   ) : (
                     <Play className="ml-0.5 h-5 w-5" strokeWidth={1.6} />
@@ -224,7 +227,7 @@ export default function CircleVideo() {
             )}
           </AnimatePresence>
         </div>
-      </motion.button>
+      </HapticButton>
 
       <p className="mt-6 max-w-[300px] text-[14px] leading-[1.5] text-[#F3EFE6]/80">
         {CIRCLE_VIDEO.caption}

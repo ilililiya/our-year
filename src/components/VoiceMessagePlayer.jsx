@@ -257,7 +257,7 @@ export default function VoiceMessagePlayer({ voice = VOICE_MESSAGE, variant = 'e
       />
 
       {/* Компактный стеклянный плеер в стиле iOS / Telegram voice note */}
-      <div className="mt-2.5 flex items-center gap-3 rounded-[20px] border border-[#F3EFE6]/12 bg-[#0B0B0C]/45 px-3 py-2.5 shadow-[inset_0_1px_0_rgba(243,239,230,0.07)]">
+      <div className="mt-2.5 flex items-center gap-3 rounded-[20px] border border-[#F3EFE6]/[0.12] bg-[#0B0B0C]/45 px-3 py-2.5 shadow-[inset_0_1px_0_rgba(243,239,230,0.07)]">
         <HapticButton
           haptic="medium"
           onClick={togglePlay}
@@ -276,7 +276,7 @@ export default function VoiceMessagePlayer({ voice = VOICE_MESSAGE, variant = 'e
               ? 'cursor-not-allowed border-[#F3EFE6]/10 bg-[#F3EFE6]/[0.04] text-[#8C877E]/60 opacity-55'
               : isPlaying
                 ? 'cursor-pointer border-[#B85C5C] bg-[#B85C5C] text-[#F3EFE6] shadow-[0_0_20px_rgba(184,92,92,0.42)]'
-                : 'cursor-pointer border-[#F3EFE6]/16 bg-[#F3EFE6]/[0.08] text-[#F3EFE6] hover:bg-[#F3EFE6]/[0.13]'
+                : 'cursor-pointer border-[#F3EFE6]/[0.16] bg-[#F3EFE6]/[0.08] text-[#F3EFE6] hover:bg-[#F3EFE6]/[0.13]'
           }`}
         >
           {isPlaying ? (

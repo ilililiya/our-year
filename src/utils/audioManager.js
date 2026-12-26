@@ -374,6 +374,18 @@ class AudioManager {
     const nextBuffer = this.trackBuffers[targetIdx];
     if (!nextBuffer) return;
 
+    // Если таймер проснулся слишком поздно (например, после блокировки экрана), мягко запускаем следующий трек без накладки
+    if (remaining <= 0.4) {
+      deck.crossfadeScheduled = true;
+      this.stopDeck(deck);
+      this.currentTrackIdx = targetIdx;
+      this.musicOffset = 0;
+      this.activeDeck = null;
+      this.isMusicRunning = false;
+      this.startBufferPlayback(this.hasActiveMedia() ? DUCKED_GAIN : TARGET_GAIN, 1.2);
+      return;
+    }
+
     deck.crossfadeScheduled = true;
 
     const fadeEndTime = deck.startedAt + deck.effectiveEnd;
@@ -382,8 +394,12 @@ class AudioManager {
 
     try {
       // Плавное затухание текущей песни по equal-power косинусной кривой
-      deck.deckGain.gain.cancelScheduledValues(xfadeStart);
-      deck.deckGain.gain.setValueAtTime(1, xfadeStart);
+      // Без дублирования setValueAtTime в точке xfadeStart (иначе Safari выбрасывает NotSupportedError)
+      deck.deckGain.gain.cancelScheduledValues(now);
+      if (xfadeStart - 0.015 > now) {
+        deck.deckGain.gain.setValueAtTime(1, now);
+        deck.deckGain.gain.setValueAtTime(1, xfadeStart - 0.015);
+      }
       deck.deckGain.gain.setValueCurveAtTime(FADE_OUT_CURVE, xfadeStart, xfadeDur);
       deck.source.stop(xfadeStart + xfadeDur + 0.15);
 
@@ -401,7 +417,9 @@ class AudioManager {
 
       const nextDeckGain = this.ctx.createGain();
       nextDeckGain.gain.setValueAtTime(SILENT_GAIN, now);
-      nextDeckGain.gain.setValueAtTime(SILENT_GAIN, xfadeStart);
+      if (xfadeStart - 0.015 > now) {
+        nextDeckGain.gain.setValueAtTime(SILENT_GAIN, xfadeStart - 0.015);
+      }
       nextDeckGain.gain.setValueCurveAtTime(FADE_IN_CURVE, xfadeStart, xfadeDur);
 
       nextSource.connect(nextDeckGain);
@@ -411,7 +429,7 @@ class AudioManager {
       const nextEffectiveEnd =
         this.trackEffectiveEnds[targetIdx] || computeEffectiveEnd(nextBuffer);
 
-      this.activeDeck = {
+      const nextDeck = {
         trackIdx: targetIdx,
         source: nextSource,
         deckGain: nextDeckGain,
@@ -419,6 +437,23 @@ class AudioManager {
         effectiveEnd: nextEffectiveEnd,
         crossfadeScheduled: false,
       };
+      nextSource.onended = () => {
+        if (
+          this.activeDeck === nextDeck &&
+          !nextDeck.crossfadeScheduled &&
+          this.isMusicRunning &&
+          !this.userMuted
+        ) {
+          this.stopDeck(nextDeck);
+          this.currentTrackIdx = (nextDeck.trackIdx + 1) % this.tracks.length;
+          this.musicOffset = 0;
+          this.activeDeck = null;
+          this.isMusicRunning = false;
+          this.startBufferPlayback(this.hasActiveMedia() ? DUCKED_GAIN : TARGET_GAIN, 1.2);
+        }
+      };
+
+      this.activeDeck = nextDeck;
       this.currentTrackIdx = targetIdx;
       this.musicOffset = 0;
 
@@ -468,7 +503,7 @@ class AudioManager {
       this.musicGain.gain.setValueAtTime(SILENT_GAIN, now);
       source.start(now, safeOffset);
 
-      this.activeDeck = {
+      const deck = {
         trackIdx,
         source,
         deckGain,
@@ -476,6 +511,23 @@ class AudioManager {
         effectiveEnd,
         crossfadeScheduled: false,
       };
+      source.onended = () => {
+        if (
+          this.activeDeck === deck &&
+          !deck.crossfadeScheduled &&
+          this.isMusicRunning &&
+          !this.userMuted
+        ) {
+          this.stopDeck(deck);
+          this.currentTrackIdx = (deck.trackIdx + 1) % this.tracks.length;
+          this.musicOffset = 0;
+          this.activeDeck = null;
+          this.isMusicRunning = false;
+          this.startBufferPlayback(this.hasActiveMedia() ? DUCKED_GAIN : TARGET_GAIN, 1.2);
+        }
+      };
+
+      this.activeDeck = deck;
       this.currentTrackIdx = trackIdx;
       this.isMusicRunning = true;
 

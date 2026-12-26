@@ -592,6 +592,7 @@ export default function ChaptersGallery({
               {isActive ? (
                 <motion.span
                   layoutId="activeChapterCard"
+                  style={{ borderRadius: 18 }}
                   transition={{ type: 'spring', stiffness: 460, damping: 34 }}
                   className="liquid-glass-accent absolute inset-0 rounded-[18px]"
                   aria-hidden="true"
@@ -606,7 +607,7 @@ export default function ChaptersGallery({
               {/* Обложка главы */}
               <div
                 className={`relative z-10 h-10 w-10 shrink-0 overflow-hidden rounded-[12px] border bg-[#141416] ${
-                  isActive ? 'border-[#B85C5C]/60' : 'border-[#F3EFE6]/12'
+                  isActive ? 'border-[#B85C5C]/60' : 'border-[#F3EFE6]/[0.12]'
                 }`}
               >
                 <img
@@ -639,7 +640,7 @@ export default function ChaptersGallery({
                 </div>
                 <p
                   className={`mt-0.5 truncate text-[13.5px] font-medium leading-tight ${
-                    isActive ? 'text-[#F3EFE6]' : 'text-[#F3EFE6]/78'
+                    isActive ? 'text-[#F3EFE6]' : 'text-[#F3EFE6]/[0.78]'
                   }`}
                 >
                   {chapterName}
@@ -721,6 +722,7 @@ export default function ChaptersGallery({
                   {selected && (
                     <motion.span
                       layoutId="chapterViewModePill"
+                      style={{ borderRadius: 9999 }}
                       transition={{ type: 'spring', stiffness: 500, damping: 36 }}
                       className="liquid-glass-accent absolute inset-0 rounded-full"
                       aria-hidden="true"
@@ -854,10 +856,12 @@ export default function ChaptersGallery({
                 animate={lockShakeControls}
                 className="liquid-glass-subtle flex flex-col items-center rounded-[24px] px-5 py-6 text-center"
               >
-                <button
-                  type="button"
+                <HapticButton
+                  haptic="none"
                   onClick={handleLockedTap}
-                  className="flex flex-col items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B85C5C]"
+                  whileTap={{ scale: 0.97 }}
+                  transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
+                  className="relative flex cursor-pointer flex-col items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B85C5C]"
                 >
                   <span className="flex h-10 w-10 items-center justify-center rounded-full border border-[#F3EFE6]/10 bg-[#0B0B0C]/65 text-[#B85C5C]">
                     <Lock className="h-4 w-4" strokeWidth={1.6} />
@@ -865,7 +869,7 @@ export default function ChaptersGallery({
                   <p className="mt-3.5 text-[14px] leading-[1.45] text-[#F3EFE6]/90">
                     Посмотри все фото и видео в главах — дальше откроется продолжение
                   </p>
-                </button>
+                </HapticButton>
 
                 <div className="mt-4 w-full max-w-[260px]">
                   <div className="h-[4px] w-full overflow-hidden rounded-full bg-[#F3EFE6]/10">
@@ -883,13 +887,15 @@ export default function ChaptersGallery({
                   </p>
                 </div>
 
-                <button
-                  type="button"
+                <HapticButton
+                  haptic="none"
                   onClick={() => handleOpenNextSection(true)}
-                  className="mt-5 min-h-[38px] px-3 text-[12px] text-[#8C877E]/85 underline decoration-[#8C877E]/35 underline-offset-4 transition-colors hover:text-[#F3EFE6]/85"
+                  whileTap={{ scale: 0.96 }}
+                  transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
+                  className="relative mt-5 min-h-[38px] cursor-pointer px-3 text-[12px] text-[#8C877E]/85 underline decoration-[#8C877E]/35 underline-offset-4 transition-colors hover:text-[#F3EFE6]/85"
                 >
                   Уже смотрела — открыть дальше
-                </button>
+                </HapticButton>
               </motion.div>
             )}
           </motion.div>

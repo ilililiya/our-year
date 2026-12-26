@@ -5,16 +5,18 @@ import { BONUS_ITEMS } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
 import { triggerLightHaptic, triggerMediumHaptic } from '../utils/haptics.js';
 import { SectionDivider } from './Accents.jsx';
+import HapticButton from './HapticButton.jsx';
 
 export default function BonusCards({ onOpenDogLightbox }) {
   const videoRef = useRef(null);
   const progressBarRef = useRef(null);
   const progressFillRef = useRef(null);
   const flashTimerRef = useRef(null);
+  const flashSeqRef = useRef(0);
   const isScrubbingRef = useRef(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
-  const [flashIcon, setFlashIcon] = useState(null);
+  const [flashState, setFlashState] = useState(null);
 
   const videoItem = BONUS_ITEMS[0];
   const dogItem = BONUS_ITEMS[1];
@@ -70,9 +72,10 @@ export default function BonusCards({ onOpenDogLightbox }) {
 
   const triggerFlash = (iconName) => {
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-    setFlashIcon(iconName);
+    flashSeqRef.current += 1;
+    setFlashState({ icon: iconName, seq: flashSeqRef.current });
     flashTimerRef.current = setTimeout(() => {
-      setFlashIcon(null);
+      setFlashState(null);
     }, 400);
   };
 
@@ -195,9 +198,9 @@ export default function BonusCards({ onOpenDogLightbox }) {
 
             {/* Короткий 400мс всплывающий индикатор при тапе */}
             <AnimatePresence>
-              {flashIcon && (
+              {flashState && (
                 <motion.div
-                  key={`${flashIcon}-${Date.now()}`}
+                  key={flashState.seq}
                   initial={{ opacity: 0, scale: 0.85 }}
                   animate={{ opacity: 0.92, scale: 1 }}
                   exit={{ opacity: 0, scale: 1.08 }}
@@ -205,7 +208,7 @@ export default function BonusCards({ onOpenDogLightbox }) {
                   className="pointer-events-none absolute inset-0 flex items-center justify-center"
                 >
                   <span className="liquid-glass-float flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
-                    {flashIcon === 'pause' ? (
+                    {flashState.icon === 'pause' ? (
                       <Pause className="h-5 w-5" strokeWidth={1.6} />
                     ) : (
                       <Play className="ml-0.5 h-5 w-5" strokeWidth={1.6} />
@@ -253,16 +256,13 @@ export default function BonusCards({ onOpenDogLightbox }) {
           transition={{ duration: 0.7, delay: 0.05, ease: [0.32, 0.72, 0, 1] }}
           className="liquid-glass overflow-hidden rounded-[24px] p-3"
         >
-          <motion.button
-            type="button"
+          <HapticButton
+            haptic="light"
             whileTap={{ scale: 0.985 }}
             transition={{ type: 'spring', bounce: 0, duration: 0.18 }}
-            onClick={() => {
-              triggerLightHaptic();
-              onOpenDogLightbox();
-            }}
+            onClick={() => onOpenDogLightbox()}
             aria-label="Открыть фото собачки"
-            className="block w-full overflow-hidden rounded-[18px] bg-[#0B0B0C] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
+            className="relative block w-full cursor-pointer overflow-hidden rounded-[18px] bg-[#0B0B0C] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
           >
             <img
               src={dogItem.src}
@@ -271,7 +271,7 @@ export default function BonusCards({ onOpenDogLightbox }) {
               decoding="async"
               className="aspect-[4/5] w-full object-cover"
             />
-          </motion.button>
+          </HapticButton>
           <p className="px-2 pb-1.5 pt-3.5 text-center text-[14px] leading-[1.45] text-[#F3EFE6]/85">
             {dogItem.caption}
           </p>

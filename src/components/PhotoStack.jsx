@@ -105,6 +105,15 @@ function StackCard({
         opacity: 0,
       };
     }
+    if (!isInitialMount && depth === 1) {
+      return {
+        x: 0,
+        y: prefersReduced ? 14 : 20,
+        scale: prefersReduced ? 0.94 : 0.91,
+        rotate: prefersReduced ? 0 : -2,
+        opacity: 0,
+      };
+    }
     if (!isInitialMount && depth >= 2) {
       return {
         x: 0,
@@ -155,10 +164,11 @@ function StackCard({
   const progressBarRef = useRef(null);
   const progressFillRef = useRef(null);
   const flashTimerRef = useRef(null);
+  const flashSeqRef = useRef(0);
   const isScrubbingRef = useRef(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
-  const [flashIcon, setFlashIcon] = useState(null);
+  const [flashState, setFlashState] = useState(null);
 
   const stopAllAnims = useCallback(() => {
     activeAnimsRef.current.forEach((ctrl) => {
@@ -335,9 +345,10 @@ function StackCard({
 
   const triggerFlash = (iconName) => {
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-    setFlashIcon(iconName);
+    flashSeqRef.current += 1;
+    setFlashState({ icon: iconName, seq: flashSeqRef.current });
     flashTimerRef.current = setTimeout(() => {
-      setFlashIcon(null);
+      setFlashState(null);
     }, 360);
   };
 
@@ -551,10 +562,10 @@ function StackCard({
       aria-hidden={!isTop}
       className={`absolute inset-0 overflow-hidden rounded-[24px] border bg-[#141416] will-change-transform ${
         isTop
-          ? 'cursor-grab border-[#F3EFE6]/12 shadow-[0_20px_48px_rgba(0,0,0,0.6)] active:cursor-grabbing'
+          ? 'cursor-grab border-[#F3EFE6]/[0.12] shadow-[0_20px_48px_rgba(0,0,0,0.6)] active:cursor-grabbing'
           : depth === 1
             ? 'border-[#F3EFE6]/10 shadow-[0_16px_38px_rgba(0,0,0,0.5)]'
-            : 'border-[#F3EFE6]/8 shadow-[0_12px_30px_rgba(0,0,0,0.42)]'
+            : 'border-[#F3EFE6]/[0.08] shadow-[0_12px_30px_rgba(0,0,0,0.42)]'
       }`}
     >
       {item.type === 'video' ? (
@@ -608,9 +619,9 @@ function StackCard({
           )}
 
           <AnimatePresence>
-            {isTop && flashIcon && (
+            {isTop && flashState && (
               <motion.div
-                key={`${flashIcon}-${Date.now()}`}
+                key={flashState.seq}
                 initial={{ opacity: 0, scale: 0.85 }}
                 animate={{ opacity: 0.92, scale: 1 }}
                 exit={{ opacity: 0, scale: 1.08 }}
@@ -618,7 +629,7 @@ function StackCard({
                 className="pointer-events-none absolute inset-0 flex items-center justify-center"
               >
                 <span className="liquid-glass-float flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
-                  {flashIcon === 'pause' ? (
+                  {flashState.icon === 'pause' ? (
                     <Pause className="h-5 w-5" strokeWidth={1.6} />
                   ) : (
                     <Play className="ml-0.5 h-5 w-5" strokeWidth={1.6} />
@@ -1230,7 +1241,7 @@ export default function PhotoStack({
                 isActive
                   ? 'scale-110 border-[#F3EFE6] opacity-100 shadow-[0_6px_16px_rgba(0,0,0,0.5)]'
                   : isViewed
-                    ? 'border-[#F3EFE6]/16 opacity-75 hover:opacity-100'
+                    ? 'border-[#F3EFE6]/[0.16] opacity-75 hover:opacity-100'
                     : 'border-[#F3EFE6]/10 opacity-45 hover:opacity-80'
               }`}
             >

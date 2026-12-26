@@ -164,7 +164,7 @@ export default function App() {
       <main className="relative mx-auto min-h-[100svh] w-full max-w-[430px] overflow-x-clip bg-[#0B0B0C]">
         {unlocked && (
           <EasterEggContext.Provider value={triggerEasterEgg}>
-            <AudioToggle />
+            <AudioToggle hidden={eggState.visible} />
             <DynamicIsland
               activeEgg={
                 eggState.visible && eggState.index >= 0

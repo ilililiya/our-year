@@ -3,7 +3,7 @@ import { Volume2, VolumeX } from 'lucide-react';
 import { audioManager } from '../utils/audioManager.js';
 import HapticButton from './HapticButton.jsx';
 
-export default function AudioToggle() {
+export default function AudioToggle({ hidden = false }) {
   const [muted, setMuted] = useState(false);
 
   useEffect(() => {
@@ -21,11 +21,16 @@ export default function AudioToggle() {
       <HapticButton
         onClick={handleToggle}
         haptic="light"
-        whileTap={{ scale: 0.92 }}
-        transition={{ type: 'spring', bounce: 0, duration: 0.2 }}
+        aria-hidden={hidden || undefined}
+        tabIndex={hidden ? -1 : 0}
+        animate={{ opacity: hidden ? 0 : 1, scale: hidden ? 0.82 : 1 }}
+        whileTap={hidden ? undefined : { scale: 0.92 }}
+        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
         aria-label={muted ? 'Включить звук' : 'Выключить звук'}
         aria-pressed={muted}
-        className="liquid-glass-float pointer-events-auto relative flex h-10 w-10 items-center justify-center rounded-full text-[#F3EFE6]/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C]"
+        className={`liquid-glass-float relative flex h-10 w-10 items-center justify-center rounded-full text-[#F3EFE6]/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C] ${
+          hidden ? 'pointer-events-none' : 'pointer-events-auto'
+        }`}
       >
         {/* Расширенная зона тапа до 48x48 для удобства на iOS */}
         <span className="absolute -inset-1" aria-hidden="true" />

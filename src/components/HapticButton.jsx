@@ -1,4 +1,4 @@
-import { forwardRef, useCallback } from 'react';
+import { forwardRef, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
 import {
   isIosNativeSwitchSupported,
@@ -32,12 +32,17 @@ const HapticButton = forwardRef(function HapticButton(
     haptic = 'light',
     role,
     onKeyDown,
+    onPointerDown,
+    onPointerMove,
+    onPointerCancel,
     ...rest
   },
   ref
 ) {
   const useIosSwitch = isIosNativeSwitchSupported();
   const safeClassName = POSITION_RE.test(className) ? className : `relative ${className}`;
+  const pointerStartRef = useRef(null);
+  const didDragRef = useRef(false);
 
   const setSwitchAttr = useCallback((el) => {
     if (el && !el.hasAttribute('switch')) {
@@ -46,8 +51,32 @@ const HapticButton = forwardRef(function HapticButton(
   }, []);
 
   if (useIosSwitch) {
+    const handlePointerDown = (e) => {
+      pointerStartRef.current = { x: e.clientX, y: e.clientY };
+      didDragRef.current = false;
+      onPointerDown?.(e);
+    };
+
+    const handlePointerMove = (e) => {
+      const start = pointerStartRef.current;
+      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) {
+        didDragRef.current = true;
+      }
+      onPointerMove?.(e);
+    };
+
+    const handlePointerCancel = (e) => {
+      pointerStartRef.current = null;
+      onPointerCancel?.(e);
+    };
+
     const handleSwitchChange = (e) => {
       e.stopPropagation();
+      pointerStartRef.current = null;
+      if (didDragRef.current) {
+        didDragRef.current = false;
+        return;
+      }
       if (disabled) return;
       fireHaptic(haptic, true);
       onClick?.(e);
@@ -70,6 +99,9 @@ const HapticButton = forwardRef(function HapticButton(
         tabIndex={disabled ? -1 : 0}
         aria-disabled={disabled || undefined}
         onKeyDown={handleKeyDown}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerCancel={handlePointerCancel}
         className={`${safeClassName} ${disabled ? 'pointer-events-none opacity-30' : ''}`}
         {...rest}
       >
@@ -106,6 +138,9 @@ const HapticButton = forwardRef(function HapticButton(
       role={role}
       disabled={disabled}
       onKeyDown={onKeyDown}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerCancel={onPointerCancel}
       onClick={(e) => {
         if (disabled) return;
         fireHaptic(haptic, false);
