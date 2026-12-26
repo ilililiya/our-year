@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { COUPON } from '../data.js';
+import { Send } from 'lucide-react';
+import { CONFIG, COUPON } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
-import { triggerRevealHaptic, triggerScratchHaptic } from '../utils/haptics.js';
+import {
+  triggerMediumHaptic,
+  triggerRevealHaptic,
+  triggerScratchHaptic,
+} from '../utils/haptics.js';
 
 export default function ScratchCoupon() {
   const containerRef = useRef(null);
@@ -63,7 +68,13 @@ export default function ScratchCoupon() {
 
   useEffect(() => {
     paintCover();
-  }, [paintCover]);
+    if (revealed || typeof ResizeObserver === 'undefined' || !containerRef.current) return;
+    const observer = new ResizeObserver(() => {
+      paintCover();
+    });
+    observer.observe(containerRef.current);
+    return () => observer.disconnect();
+  }, [paintCover, revealed]);
 
   const checkProgress = useCallback(() => {
     const canvas = canvasRef.current;
@@ -159,6 +170,14 @@ export default function ScratchCoupon() {
     checkProgress();
   };
 
+  const cleanUsername = (COUPON.telegramUsername || CONFIG.telegramUsername || '')
+    .trim()
+    .replace(/^@+/, '');
+  const encodedText = encodeURIComponent(COUPON.telegramText);
+  const telegramHref = cleanUsername
+    ? `https://t.me/${encodeURIComponent(cleanUsername)}?text=${encodedText}`
+    : `https://t.me/share/url?url=&text=${encodedText}`;
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -169,7 +188,7 @@ export default function ScratchCoupon() {
     >
       <div
         ref={containerRef}
-        className="liquid-glass-accent relative mx-auto h-[220px] w-full overflow-hidden rounded-[26px]"
+        className="liquid-glass-accent relative mx-auto h-[272px] w-full overflow-hidden rounded-[26px]"
       >
         {/* Открытый купон под защитным слоем */}
         <motion.div
@@ -180,13 +199,34 @@ export default function ScratchCoupon() {
           <span className="text-[11px] uppercase tracking-[0.22em] text-[#B85C5C]">
             {COUPON.eyebrow}
           </span>
-          <h4 className="mt-3 font-serif text-[32px] font-normal leading-[1.08] tracking-[-0.015em] text-[#F3EFE6]">
+          <h4 className="mt-2.5 font-serif text-[30px] font-normal leading-[1.08] tracking-[-0.015em] text-[#F3EFE6]">
             {COUPON.title}
           </h4>
-          <p className="mt-2 font-serif text-[21px] font-light italic text-[#F3EFE6]/80">
+          <p className="mt-1.5 font-serif text-[20px] font-light italic text-[#F3EFE6]/80">
             {COUPON.subtitle}
           </p>
-          <p className="mt-4 text-[12px] tracking-[0.14em] text-[#8C877E]">{COUPON.ps}</p>
+          <p className="mt-2.5 text-[12px] tracking-[0.14em] text-[#8C877E]">{COUPON.ps}</p>
+
+          {/* Аккуратная стеклянная кнопка активации купона в Telegram */}
+          <motion.a
+            href={telegramHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            tabIndex={revealed ? 0 : -1}
+            aria-hidden={!revealed}
+            onClick={() => {
+              triggerMediumHaptic();
+              audioManager.playSfx('tap');
+            }}
+            whileTap={{ scale: 0.95 }}
+            animate={revealed ? { opacity: 1, y: 0 } : { opacity: 0, y: 6 }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+            style={{ pointerEvents: revealed ? 'auto' : 'none' }}
+            className="liquid-glass mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-full border-[#B85C5C]/35 px-5 py-2 text-[13px] font-medium text-[#F3EFE6] transition-colors hover:border-[#B85C5C]/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C]"
+          >
+            <Send className="h-3.5 w-3.5 text-[#B85C5C]" strokeWidth={1.7} />
+            <span>{COUPON.activateLabel}</span>
+          </motion.a>
         </motion.div>
 
         {/* Скретч-слой на HTML5 Canvas с 120Hz coalesced Bezier сглаживанием */}

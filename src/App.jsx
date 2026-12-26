@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { BONUS_ITEMS } from './data.js';
+import { BONUS_ITEMS, DYNAMIC_ISLAND, easterEggs } from './data.js';
+import { audioManager } from './utils/audioManager.js';
+import { EasterEggContext } from './utils/easterEggContext.js';
+import { triggerLightHaptic } from './utils/haptics.js';
 import PinLockScreen from './components/PinLockScreen.jsx';
 import AudioToggle from './components/AudioToggle.jsx';
+import DynamicIsland from './components/DynamicIsland.jsx';
 import HeroSection from './components/HeroSection.jsx';
 import BentoStats from './components/BentoStats.jsx';
 import ChaptersGallery from './components/ChaptersGallery.jsx';
@@ -46,7 +50,9 @@ export default function App() {
   const [continuationUnlocked, setContinuationUnlocked] = useState(false);
   const [lightboxState, setLightboxState] = useState({ items: [], index: null });
   const [grainUrl, setGrainUrl] = useState('');
+  const [eggState, setEggState] = useState({ visible: false, index: -1, seq: 0 });
   const continuationRef = useRef(null);
+  const eggTimerRef = useRef(null);
 
   useEffect(() => {
     try {
@@ -55,6 +61,39 @@ export default function App() {
       // Безопасно игнорируем в приватном режиме Safari
     }
     setGrainUrl(createFilmGrainDataUrl());
+    return () => {
+      if (eggTimerRef.current) clearTimeout(eggTimerRef.current);
+    };
+  }, []);
+
+  const triggerEasterEgg = useCallback(() => {
+    if (!easterEggs.length) return;
+    triggerLightHaptic();
+    audioManager.playSfx('island');
+
+    if (eggTimerRef.current) {
+      clearTimeout(eggTimerRef.current);
+    }
+
+    setEggState((prev) => ({
+      visible: true,
+      index: (prev.index + 1) % easterEggs.length,
+      seq: prev.seq + 1,
+    }));
+
+    eggTimerRef.current = setTimeout(() => {
+      setEggState((prev) => ({ ...prev, visible: false }));
+      eggTimerRef.current = null;
+    }, DYNAMIC_ISLAND.autoHideMs);
+  }, []);
+
+  const dismissEasterEgg = useCallback(() => {
+    if (eggTimerRef.current) {
+      clearTimeout(eggTimerRef.current);
+      eggTimerRef.current = null;
+    }
+    triggerLightHaptic();
+    setEggState((prev) => ({ ...prev, visible: false }));
   }, []);
 
   const handleOpenLightbox = useCallback((items, index) => {
@@ -90,8 +129,16 @@ export default function App() {
     <div className="min-h-[100svh] w-full bg-[#0B0B0C] text-[#F3EFE6]">
       <main className="relative mx-auto min-h-[100svh] w-full max-w-[430px] overflow-x-clip bg-[#0B0B0C]">
         {unlocked && (
-          <>
+          <EasterEggContext.Provider value={triggerEasterEgg}>
             <AudioToggle />
+            <DynamicIsland
+              activeEgg={
+                eggState.visible && eggState.index >= 0
+                  ? { text: easterEggs[eggState.index], seq: eggState.seq }
+                  : null
+              }
+              onDismiss={dismissEasterEgg}
+            />
             <motion.div
               initial={{ opacity: 0, scale: 0.985 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -132,7 +179,7 @@ export default function App() {
               onClose={handleCloseLightbox}
               onChangeIndex={handleChangeLightboxIndex}
             />
-          </>
+          </EasterEggContext.Provider>
         )}
 
         <AnimatePresence>

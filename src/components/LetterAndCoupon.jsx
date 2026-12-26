@@ -1,9 +1,12 @@
 import { motion } from 'framer-motion';
 import { ArrowUp } from 'lucide-react';
-import { FOOTER, LETTER } from '../data.js';
+import { DYNAMIC_ISLAND, FOOTER, LETTER } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
+import { useEasterEgg } from '../utils/easterEggContext.js';
 import { triggerLightHaptic } from '../utils/haptics.js';
 import { OutlineHeart, SectionDivider, Watermark26 } from './Accents.jsx';
+import VoiceMessagePlayer from './VoiceMessagePlayer.jsx';
+import OpenWhenSection from './OpenWhenSection.jsx';
 import ScratchCoupon from './ScratchCoupon.jsx';
 
 function renderFormattedText(text) {
@@ -21,6 +24,8 @@ function renderFormattedText(text) {
 }
 
 export default function LetterAndCoupon() {
+  const triggerEasterEgg = useEasterEgg();
+
   const handleScrollTop = () => {
     triggerLightHaptic();
     audioManager.playSfx('tap');
@@ -82,19 +87,41 @@ export default function LetterAndCoupon() {
         </div>
 
         <div className="relative z-10 mt-6 flex items-center justify-between pt-2">
-          <span className="font-serif text-[13px] italic tracking-[0.2em] text-[#8C877E]/70">
+          <motion.button
+            type="button"
+            onClick={() => triggerEasterEgg?.()}
+            whileTap={{ scale: 0.9 }}
+            transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+            aria-label={DYNAMIC_ISLAND.triggerAriaLabel}
+            className="-ml-2 cursor-pointer rounded-full px-2.5 py-1 font-serif text-[13px] italic tracking-[0.2em] text-[#8C877E]/75 transition-colors hover:text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
+          >
             · 26 ·
-          </span>
+          </motion.button>
           <span className="text-[13px] tracking-[0.04em] text-[#8C877E]">{LETTER.ps}</span>
         </div>
+
+        {/* Компактная карточка голосового сообщения сразу под подписью письма */}
+        <VoiceMessagePlayer />
       </motion.article>
+
+      {/* Секция «Открой, когда…» (4 iOS-шторки) */}
+      <OpenWhenSection />
 
       {/* Секретный скретч-купон */}
       <ScratchCoupon />
 
       {/* Тёплая финальная подпись + кнопка «Наверх ↑» */}
       <footer className="mt-16 flex flex-col items-center text-center">
-        <OutlineHeart className="h-4 w-4 text-[#B85C5C]/75" />
+        <motion.button
+          type="button"
+          onClick={() => triggerEasterEgg?.()}
+          whileTap={{ scale: 0.9 }}
+          transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+          aria-label={DYNAMIC_ISLAND.triggerAriaLabel}
+          className="-m-2.5 inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-[#B85C5C]/80 transition-colors hover:text-[#B85C5C] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
+        >
+          <OutlineHeart className="h-4 w-4" />
+        </motion.button>
         <p className="mt-3.5 font-serif text-[20px] font-light italic leading-[1.35] text-[#F3EFE6]/85">
           {FOOTER.text}
         </p>

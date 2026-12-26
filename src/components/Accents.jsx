@@ -3,6 +3,8 @@
  * тонкие контурные SVG-сердечки, разделители «· 26 ·» и фоновые водяные знаки «26».
  */
 import { motion } from 'framer-motion';
+import { DYNAMIC_ISLAND } from '../data.js';
+import { useEasterEgg } from '../utils/easterEggContext.js';
 
 export function OutlineHeart({ className = 'h-3.5 w-3.5 text-[#B85C5C]' }) {
   return (
@@ -22,6 +24,9 @@ export function OutlineHeart({ className = 'h-3.5 w-3.5 text-[#B85C5C]' }) {
 }
 
 export function SectionDivider({ mode = 'heart', hint = '' }) {
+  const triggerEasterEgg = useEasterEgg();
+  const isInteractive26 = mode === '26' && typeof triggerEasterEgg === 'function';
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -29,7 +34,7 @@ export function SectionDivider({ mode = 'heart', hint = '' }) {
       viewport={{ once: true, amount: 0.6 }}
       transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
       className="flex flex-col items-center py-4"
-      aria-hidden={!hint}
+      aria-hidden={!hint && !isInteractive26}
     >
       <div className="flex w-full max-w-[220px] items-center gap-3">
         <motion.span
@@ -38,6 +43,7 @@ export function SectionDivider({ mode = 'heart', hint = '' }) {
           viewport={{ once: true, amount: 0.6 }}
           transition={{ duration: 0.72, ease: [0.22, 1, 0.36, 1] }}
           className="h-px flex-1 origin-right bg-gradient-to-r from-transparent to-[#F3EFE6]/15"
+          aria-hidden="true"
         />
         <motion.span
           initial={{ opacity: 0, scale: 0.85 }}
@@ -47,9 +53,22 @@ export function SectionDivider({ mode = 'heart', hint = '' }) {
           className="inline-flex items-center"
         >
           {mode === '26' ? (
-            <span className="font-serif text-[13px] italic tracking-[0.22em] text-[#8C877E]/80">
-              · 26 ·
-            </span>
+            isInteractive26 ? (
+              <motion.button
+                type="button"
+                onClick={triggerEasterEgg}
+                whileTap={{ scale: 0.9 }}
+                transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+                aria-label={DYNAMIC_ISLAND.triggerAriaLabel}
+                className="cursor-pointer rounded-full px-2.5 py-1.5 font-serif text-[13px] italic tracking-[0.22em] text-[#8C877E]/85 transition-colors hover:text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
+              >
+                · 26 ·
+              </motion.button>
+            ) : (
+              <span className="font-serif text-[13px] italic tracking-[0.22em] text-[#8C877E]/80">
+                · 26 ·
+              </span>
+            )
           ) : (
             <OutlineHeart className="h-3.5 w-3.5 text-[#B85C5C]/75" />
           )}
@@ -60,6 +79,7 @@ export function SectionDivider({ mode = 'heart', hint = '' }) {
           viewport={{ once: true, amount: 0.6 }}
           transition={{ duration: 0.72, ease: [0.22, 1, 0.36, 1] }}
           className="h-px flex-1 origin-left bg-gradient-to-l from-transparent to-[#F3EFE6]/15"
+          aria-hidden="true"
         />
       </div>
       {hint && (

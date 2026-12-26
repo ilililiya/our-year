@@ -6,6 +6,7 @@ const SFX_GAINS = {
   unlock: 0.2,
   swipe: 0.14,
   reveal: 0.2,
+  island: 0.11,
 };
 
 const TARGET_GAIN = CONFIG.bgMusicTargetVolume ?? 0.85;
@@ -38,9 +39,14 @@ class AudioManager {
     this.unlocked = false;
     this.userMuted = false;
     this.activeVideos = new Set();
+    this.activeVoice = null;
     this.stopTimer = null;
     this.listeners = new Set();
     this.stateListenerAttached = false;
+  }
+
+  hasActiveMedia() {
+    return this.activeVideos.size > 0 || Boolean(this.activeVoice);
   }
 
   subscribe(listener) {
@@ -304,7 +310,7 @@ class AudioManager {
 
     const launch = () => {
       if (!this.unlocked || this.userMuted) return;
-      const destGain = this.activeVideos.size > 0 ? DUCKED_GAIN : TARGET_GAIN;
+      const destGain = this.hasActiveMedia() ? DUCKED_GAIN : TARGET_GAIN;
       this.startBufferPlayback(destGain, 2.8);
     };
 
@@ -333,7 +339,7 @@ class AudioManager {
 
     if (this.userMuted) {
       this.userMuted = false;
-      const destGain = this.activeVideos.size > 0 ? DUCKED_GAIN : TARGET_GAIN;
+      const destGain = this.hasActiveMedia() ? DUCKED_GAIN : TARGET_GAIN;
       if (this.musicBuffer) {
         this.startBufferPlayback(destGain, 0.85);
       } else {
@@ -354,12 +360,15 @@ class AudioManager {
   onVideoPlay(videoEl) {
     if (this.activeVideos.has(videoEl)) return;
 
+    this.activeVideos.add(videoEl);
     this.activeVideos.forEach((other) => {
       if (other !== videoEl && !other.paused) {
         other.pause();
       }
     });
-    this.activeVideos.add(videoEl);
+    if (this.activeVoice && !this.activeVoice.paused) {
+      this.activeVoice.pause();
+    }
 
     if (this.unlocked && !this.userMuted && this.ctx) {
       if (this.ctx.state !== 'running') {
@@ -379,7 +388,7 @@ class AudioManager {
   onVideoStop(videoEl) {
     if (!this.activeVideos.has(videoEl)) return;
     this.activeVideos.delete(videoEl);
-    if (this.activeVideos.size > 0) return;
+    if (this.hasActiveMedia()) return;
     if (!this.unlocked || this.userMuted || !this.ctx) return;
 
     if (this.ctx.state !== 'running') {
@@ -389,6 +398,54 @@ class AudioManager {
       this.rampMusicGain(TARGET_GAIN, 1.1);
     } else if (this.musicBuffer) {
       this.startBufferPlayback(TARGET_GAIN, 1.1);
+    }
+    this.emit();
+  }
+
+  /**
+   * Плавное приглушение фонового трека до 0.06 за 0.6 сек при запуске голосового
+   * и автоматическая пауза любого играющего видео/кружочка.
+   */
+  onVoicePlay(audioEl) {
+    const alreadyActive = this.activeVoice === audioEl;
+    this.activeVoice = audioEl;
+
+    this.activeVideos.forEach((vid) => {
+      if (vid && !vid.paused) {
+        vid.pause();
+      }
+    });
+
+    if (alreadyActive && this.isMusicRunning) return;
+
+    if (this.unlocked && !this.userMuted && this.ctx) {
+      if (this.ctx.state !== 'running') {
+        this.ctx.resume().catch(() => {});
+      }
+      if (this.isMusicRunning) {
+        this.rampMusicGain(DUCKED_GAIN, 0.6);
+      } else if (this.musicBuffer) {
+        this.startBufferPlayback(DUCKED_GAIN, 0.6);
+      }
+    }
+  }
+
+  /**
+   * Плавное возвращение фонового трека к 0.85 за 1.0 сек после паузы или окончания голосового.
+   */
+  onVoiceStop(audioEl) {
+    if (this.activeVoice !== audioEl) return;
+    this.activeVoice = null;
+    if (this.hasActiveMedia()) return;
+    if (!this.unlocked || this.userMuted || !this.ctx) return;
+
+    if (this.ctx.state !== 'running') {
+      this.ctx.resume().catch(() => {});
+    }
+    if (this.isMusicRunning) {
+      this.rampMusicGain(TARGET_GAIN, 1.0);
+    } else if (this.musicBuffer) {
+      this.startBufferPlayback(TARGET_GAIN, 1.0);
     }
     this.emit();
   }
@@ -470,6 +527,14 @@ class AudioManager {
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
         osc.start(now);
         osc.stop(now + 0.38);
+      } else if (name === 'island') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(587.33, now);
+        osc.frequency.exponentialRampToValueAtTime(880, now + 0.09);
+        gain.gain.setValueAtTime(volume * 0.35, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+        osc.start(now);
+        osc.stop(now + 0.16);
       }
     } catch {
       // Игнорируем если Web Audio недоступен

@@ -23,6 +23,9 @@ export const CONFIG = {
   bgMusicSrc: asset('audio/mayot.mp3'),
   bgMusicTargetVolume: 0.85,
 
+  // Telegram без @ (можно указать здесь или в COUPON.telegramUsername)
+  telegramUsername: '',
+
   // Тихие тактильные звуки интерфейса (созданы через lumina-sfx)
   sfx: {
     tap: asset('sfx/tap.wav'),
@@ -30,6 +33,7 @@ export const CONFIG = {
     unlock: asset('sfx/unlock.wav'),
     swipe: asset('sfx/swipe.wav'),
     reveal: asset('sfx/reveal.wav'),
+    island: asset('sfx/island.wav'),
   },
 };
 
@@ -278,6 +282,66 @@ export const LETTER = {
   ps: 'p.s. СЪЕМ😈',
 };
 
+// Голосовое сообщение сразу под письмом
+export const VOICE_MESSAGE = {
+  label: 'Нажми, чтобы услышать меня',
+  src: asset('audio/voice.m4a'),
+  fallbackSrc: asset('audio/voice.mp3'),
+  unavailableLabel: 'Голосовое скоро появится',
+  defaultDurationSec: 40,
+  bars: [
+    0.83, 0.82, 0.86, 0.66, 0.8, 0.69, 0.73, 1.0, 0.91, 0.6, 0.61, 0.58, 0.57, 0.5,
+    0.76, 0.85, 0.22, 0.89, 0.69, 0.59, 0.81, 0.8, 0.81, 0.6, 0.35, 0.59, 0.52, 0.2,
+  ],
+};
+
+// Фразы для пасхалки в стиле iOS Dynamic Island (по нажатию на «26» и сердечко в футере)
+export const easterEggs = [
+  'Напоминание: ты самая красивая 💋',
+  '26.12 · 19:40 — лучший момент года))',
+  'Секретное уведомление: я тебя всё равно съем 😈',
+  'Если улыбнулась сейчас — пасхалка сработала))',
+];
+
+export const DYNAMIC_ISLAND = {
+  autoHideMs: 3500,
+  triggerAriaLabel: 'Открыть секретное уведомление',
+  closeAriaLabel: 'Скрыть уведомление',
+};
+
+// Секция «Открой, когда…» (4 тактильные карточки с iOS bottom-sheet шторками)
+export const OPEN_WHEN = {
+  eyebrow: 'Личные послания',
+  heading: 'Открой, когда…',
+  closeLabel: 'Закрыть',
+  items: [
+    {
+      id: 'miss',
+      icon: 'MessageCircleHeart',
+      title: 'Когда скучаешь',
+      text: 'Коть, просто закрой глаза на пару секунд и представь, что я рядом и крепко тебя обнимаю. Напиши мне или скинь кружочек — я в любой момент рад тебя видеть 🥹💋))',
+    },
+    {
+      id: 'angry',
+      icon: 'CloudLightning',
+      title: 'Когда злишься на меня',
+      text: 'Так, выдыхай, злюка)) Я точно не хотел тебя обидеть, просто иногда бываю дураком или слишком за тебя переживаю. Давай мириться, я тебя очень люблю 💋))',
+    },
+    {
+      id: 'sad',
+      icon: 'CloudRain',
+      title: 'Когда грустно',
+      text: 'Мой маленький ребёночек, не грусти 🥺 Всё точно разрулится, а я всегда на твоей стороне. Помни, что ты у меня самая лучшая, и я рядом)))🥹🥹',
+    },
+    {
+      id: 'sleep',
+      icon: 'MoonStar',
+      title: 'Перед сном',
+      text: 'Сладких снов, коть 🥹 Откладывай телефон, укрывайся поудобнее. Обнимаю тебя мысленно и целую на ночь 💋💋💋 люблю тебя, целую обнимаю и съем)))💋💋',
+    },
+  ],
+};
+
 // Секретный скретч-купон в финале
 export const COUPON = {
   eyebrow: 'СЕКРЕТНЫЙ БОНУС · 26.12.2026',
@@ -285,6 +349,10 @@ export const COUPON = {
   subtitle: 'и не только))',
   ps: 'p.s. СЪЕМ😈',
   scratchHint: 'Сотри пальцем',
+  // Впиши свой Telegram username без @, чтобы ссылка вела прямо в личный чат с готовым текстом
+  telegramUsername: '',
+  activateLabel: 'Активировать в Telegram',
+  telegramText: 'Активирую купон на 1 000 поцелуев и не только)) 💋',
 };
 
 // Тёплая финальная подпись внизу сайта
