@@ -61,7 +61,7 @@ export default function BentoStats() {
         initial={{ opacity: 0, y: 12 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.3 }}
-        transition={{ duration: 0.65, ease: [0.32, 0.72, 0, 1] }}
+        transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
         className="relative z-10 mb-6 flex items-baseline justify-between"
       >
         <div className="flex items-center gap-2.5">
@@ -79,17 +79,18 @@ export default function BentoStats() {
           return (
             <motion.article
               key={item.id}
-              initial={{ opacity: 0, y: 18 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.25 }}
+              initial={{ opacity: 0, y: 18, scale: 0.985 }}
+              whileInView={{ opacity: 1, y: 0, scale: 1 }}
+              whileTap={{ scale: 0.985 }}
+              viewport={{ once: true, amount: 0.2 }}
               transition={{
-                duration: 0.65,
-                delay: idx * 0.05,
-                ease: [0.32, 0.72, 0, 1],
+                duration: 0.62,
+                delay: idx * 0.045,
+                ease: [0.22, 1, 0.36, 1],
               }}
               className={`${
                 item.accent ? 'liquid-glass-accent' : 'liquid-glass'
-              } ${isWide ? 'col-span-2 px-5 py-6' : 'col-span-1 px-4 py-5'} rounded-[22px]`}
+              } ${isWide ? 'col-span-2 px-5 py-6' : 'col-span-1 px-4 py-5'} rounded-[22px] will-change-transform`}
             >
               <div
                 className={`${
@@ -109,7 +110,7 @@ export default function BentoStats() {
         initial={{ opacity: 0, y: 20 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.35 }}
-        transition={{ duration: 0.9, ease: [0.32, 0.72, 0, 1] }}
+        transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
         className="mb-14 mt-20 px-2 text-center"
       >
         <p className="font-serif text-[25px] font-light italic leading-[1.36] tracking-[-0.01em] text-[#F3EFE6]/95">
@@ -129,7 +130,7 @@ export default function BentoStats() {
         initial={{ opacity: 0, y: 18 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.4 }}
-        transition={{ duration: 0.95, ease: [0.32, 0.72, 0, 1] }}
+        transition={{ duration: 0.88, ease: [0.22, 1, 0.36, 1] }}
         className="px-4 py-16 text-center"
       >
         <p className="font-serif text-[27px] font-light italic leading-[1.32] tracking-[-0.01em] text-[#F3EFE6]/92">

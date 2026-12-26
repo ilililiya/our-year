@@ -2,6 +2,7 @@
  * Минималистичные декоративные акценты сайта:
  * тонкие контурные SVG-сердечки, разделители «· 26 ·» и фоновые водяные знаки «26».
  */
+import { motion } from 'framer-motion';
 
 export function OutlineHeart({ className = 'h-3.5 w-3.5 text-[#B85C5C]' }) {
   return (
@@ -22,22 +23,49 @@ export function OutlineHeart({ className = 'h-3.5 w-3.5 text-[#B85C5C]' }) {
 
 export function SectionDivider({ mode = 'heart', hint = '' }) {
   return (
-    <div className="flex flex-col items-center py-4" aria-hidden={!hint}>
+    <motion.div
+      initial={{ opacity: 0 }}
+      whileInView={{ opacity: 1 }}
+      viewport={{ once: true, amount: 0.6 }}
+      transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+      className="flex flex-col items-center py-4"
+      aria-hidden={!hint}
+    >
       <div className="flex w-full max-w-[220px] items-center gap-3">
-        <span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#F3EFE6]/15" />
-        {mode === '26' ? (
-          <span className="font-serif text-[13px] italic tracking-[0.22em] text-[#8C877E]/80">
-            · 26 ·
-          </span>
-        ) : (
-          <OutlineHeart className="h-3.5 w-3.5 text-[#B85C5C]/75" />
-        )}
-        <span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#F3EFE6]/15" />
+        <motion.span
+          initial={{ scaleX: 0 }}
+          whileInView={{ scaleX: 1 }}
+          viewport={{ once: true, amount: 0.6 }}
+          transition={{ duration: 0.72, ease: [0.22, 1, 0.36, 1] }}
+          className="h-px flex-1 origin-right bg-gradient-to-r from-transparent to-[#F3EFE6]/15"
+        />
+        <motion.span
+          initial={{ opacity: 0, scale: 0.85 }}
+          whileInView={{ opacity: 1, scale: 1 }}
+          viewport={{ once: true, amount: 0.6 }}
+          transition={{ duration: 0.5, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+          className="inline-flex items-center"
+        >
+          {mode === '26' ? (
+            <span className="font-serif text-[13px] italic tracking-[0.22em] text-[#8C877E]/80">
+              · 26 ·
+            </span>
+          ) : (
+            <OutlineHeart className="h-3.5 w-3.5 text-[#B85C5C]/75" />
+          )}
+        </motion.span>
+        <motion.span
+          initial={{ scaleX: 0 }}
+          whileInView={{ scaleX: 1 }}
+          viewport={{ once: true, amount: 0.6 }}
+          transition={{ duration: 0.72, ease: [0.22, 1, 0.36, 1] }}
+          className="h-px flex-1 origin-left bg-gradient-to-l from-transparent to-[#F3EFE6]/15"
+        />
       </div>
       {hint && (
         <p className="mt-3 text-[11px] uppercase tracking-[0.2em] text-[#8C877E]/75">{hint}</p>
       )}
-    </div>
+    </motion.div>
   );
 }
 

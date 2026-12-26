@@ -9,6 +9,7 @@ export default function ScratchCoupon() {
   const canvasRef = useRef(null);
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef(null);
+  const lastMidRef = useRef(null);
   const strokeCountRef = useRef(0);
   const [revealed, setRevealed] = useState(false);
 
@@ -78,65 +79,83 @@ export default function ScratchCoupon() {
       total++;
       if (img[i] < 120) cleared++;
     }
-    if (total > 0 && cleared / total > 0.5) {
+    if (total > 0 && cleared / total > 0.48) {
       setRevealed(true);
       audioManager.playSfx('reveal');
       triggerRevealHaptic();
     }
   }, [revealed]);
 
-  const scratchAt = (clientX, clientY) => {
-    const canvas = canvasRef.current;
-    if (!canvas || revealed) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = clientX - rect.left;
-    const y = clientY - rect.top;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
+  const scratchPoint = (ctx, x, y) => {
     ctx.globalCompositeOperation = 'destination-out';
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.lineWidth = 44;
 
     if (lastPointRef.current) {
+      const prev = lastPointRef.current;
+      const mid = { x: (prev.x + x) / 2, y: (prev.y + y) / 2 };
+      const prevMid = lastMidRef.current || prev;
+
       ctx.beginPath();
-      ctx.moveTo(lastPointRef.current.x, lastPointRef.current.y);
-      ctx.lineTo(x, y);
+      ctx.moveTo(prevMid.x, prevMid.y);
+      ctx.quadraticCurveTo(prev.x, prev.y, mid.x, mid.y);
       ctx.stroke();
+
+      lastMidRef.current = mid;
     } else {
       ctx.beginPath();
       ctx.arc(x, y, 22, 0, Math.PI * 2);
       ctx.fill();
+      lastMidRef.current = { x, y };
     }
 
     lastPointRef.current = { x, y };
-    triggerScratchHaptic();
+  };
 
+  const handlePointerDown = (e) => {
+    if (revealed) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+
+    isDrawingRef.current = true;
+    lastPointRef.current = null;
+    lastMidRef.current = null;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+
+    const rect = canvas.getBoundingClientRect();
+    scratchPoint(ctx, e.clientX - rect.left, e.clientY - rect.top);
+    triggerScratchHaptic();
+  };
+
+  const handlePointerMove = (e) => {
+    if (!isDrawingRef.current || revealed) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
+    const list = events.length > 0 ? events : [e];
+
+    for (let i = 0; i < list.length; i += 1) {
+      const ev = list[i];
+      scratchPoint(ctx, ev.clientX - rect.left, ev.clientY - rect.top);
+    }
+
+    triggerScratchHaptic();
     strokeCountRef.current += 1;
     if (strokeCountRef.current % 6 === 0) {
       checkProgress();
     }
   };
 
-  const handlePointerDown = (e) => {
-    if (revealed) return;
-    isDrawingRef.current = true;
-    lastPointRef.current = null;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    scratchAt(e.clientX, e.clientY);
-  };
-
-  const handlePointerMove = (e) => {
-    if (!isDrawingRef.current || revealed) return;
-    scratchAt(e.clientX, e.clientY);
-  };
-
   const handlePointerEnd = () => {
     if (!isDrawingRef.current) return;
     isDrawingRef.current = false;
     lastPointRef.current = null;
+    lastMidRef.current = null;
     checkProgress();
   };
 
@@ -145,7 +164,7 @@ export default function ScratchCoupon() {
       initial={{ opacity: 0, y: 20 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.35 }}
-      transition={{ duration: 0.75, ease: [0.32, 0.72, 0, 1] }}
+      transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
       className="mt-14"
     >
       <div
@@ -153,7 +172,11 @@ export default function ScratchCoupon() {
         className="liquid-glass-accent relative mx-auto h-[220px] w-full overflow-hidden rounded-[26px]"
       >
         {/* Открытый купон под защитным слоем */}
-        <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
+        <motion.div
+          animate={revealed ? { scale: 1 } : { scale: 0.97 }}
+          transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+          className="flex h-full w-full flex-col items-center justify-center px-6 text-center will-change-transform"
+        >
           <span className="text-[11px] uppercase tracking-[0.22em] text-[#B85C5C]">
             {COUPON.eyebrow}
           </span>
@@ -164,9 +187,9 @@ export default function ScratchCoupon() {
             {COUPON.subtitle}
           </p>
           <p className="mt-4 text-[12px] tracking-[0.14em] text-[#8C877E]">{COUPON.ps}</p>
-        </div>
+        </motion.div>
 
-        {/* Скретч-слой на HTML5 Canvas */}
+        {/* Скретч-слой на HTML5 Canvas с 120Hz coalesced Bezier сглаживанием */}
         <motion.canvas
           ref={canvasRef}
           onPointerDown={handlePointerDown}
@@ -175,7 +198,7 @@ export default function ScratchCoupon() {
           onPointerCancel={handlePointerEnd}
           onPointerLeave={handlePointerEnd}
           animate={{ opacity: revealed ? 0 : 1 }}
-          transition={{ duration: 0.65, ease: [0.32, 0.72, 0, 1] }}
+          transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
           style={{
             touchAction: 'none',
             pointerEvents: revealed ? 'none' : 'auto',

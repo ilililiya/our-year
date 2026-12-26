@@ -1,5 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion';
+import { memo, useEffect, useRef, useState } from 'react';
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+  useScroll,
+  useSpring,
+  useTransform,
+} from 'framer-motion';
 import { ArrowDown } from 'lucide-react';
 import { CONFIG } from '../data.js';
 
@@ -33,9 +40,7 @@ function computeElapsed() {
   };
 }
 
-export default function HeroSection() {
-  const containerRef = useRef(null);
-  const prefersReduced = useReducedMotion();
+const LiveTimer = memo(function LiveTimer({ prefersReduced }) {
   const [elapsed, setElapsed] = useState(computeElapsed);
 
   useEffect(() => {
@@ -45,21 +50,97 @@ export default function HeroSection() {
     return () => clearInterval(id);
   }, []);
 
+  const timeCells = [
+    {
+      id: 'days',
+      value: String(elapsed.days),
+      label: pluralRu(elapsed.days, 'день', 'дня', 'дней'),
+    },
+    {
+      id: 'hours',
+      value: String(elapsed.hours).padStart(2, '0'),
+      label: pluralRu(elapsed.hours, 'час', 'часа', 'часов'),
+    },
+    {
+      id: 'minutes',
+      value: String(elapsed.minutes).padStart(2, '0'),
+      label: pluralRu(elapsed.minutes, 'минута', 'минуты', 'минут'),
+    },
+    {
+      id: 'seconds',
+      value: String(elapsed.seconds).padStart(2, '0'),
+      label: pluralRu(elapsed.seconds, 'секунда', 'секунды', 'секунд'),
+    },
+  ];
+
+  return (
+    <>
+      <div className="grid grid-cols-4 gap-2">
+        {timeCells.map((cell) => (
+          <div
+            key={cell.id}
+            className="liquid-glass flex flex-col items-center justify-center rounded-2xl px-1.5 py-3 text-center"
+          >
+            <div className="relative flex h-[24px] w-full items-center justify-center overflow-hidden">
+              {prefersReduced ? (
+                <span className="tabular-nums text-[22px] font-medium leading-none tracking-[-0.02em] text-[#F3EFE6]">
+                  {cell.value}
+                </span>
+              ) : (
+                <AnimatePresence mode="popLayout" initial={false}>
+                  <motion.span
+                    key={cell.value}
+                    initial={{ opacity: 0, y: 7 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -7 }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    className="tabular-nums block text-[22px] font-medium leading-none tracking-[-0.02em] text-[#F3EFE6]"
+                  >
+                    {cell.value}
+                  </motion.span>
+                </AnimatePresence>
+              )}
+            </div>
+            <span className="mt-1.5 text-[11px] leading-none text-[#8C877E]">{cell.label}</span>
+          </div>
+        ))}
+      </div>
+
+      {elapsed.isAnniversary && (
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+          className="mt-3 flex justify-center"
+        >
+          <div className="liquid-glass-accent inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-[12px] tracking-[0.06em] text-[#F3EFE6]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#B85C5C]" aria-hidden="true" />
+            <span>{CONFIG.anniversaryBadge}</span>
+          </div>
+        </motion.div>
+      )}
+    </>
+  );
+});
+
+export default function HeroSection() {
+  const containerRef = useRef(null);
+  const prefersReduced = useReducedMotion();
+
   const { scrollYProgress } = useScroll({
     target: containerRef,
     offset: ['start start', 'end start'],
   });
 
-  const titleY = useTransform(scrollYProgress, [0, 1], prefersReduced ? [0, 0] : [0, 56]);
-  const photoY = useTransform(scrollYProgress, [0, 1], prefersReduced ? [0, 0] : [0, -24]);
-  const photoScale = useTransform(scrollYProgress, [0, 1], prefersReduced ? [1, 1] : [1, 1.03]);
+  const smoothScroll = useSpring(scrollYProgress, {
+    stiffness: 260,
+    damping: 34,
+    mass: 0.2,
+  });
 
-  const timeCells = [
-    { value: String(elapsed.days), label: pluralRu(elapsed.days, 'день', 'дня', 'дней') },
-    { value: String(elapsed.hours).padStart(2, '0'), label: pluralRu(elapsed.hours, 'час', 'часа', 'часов') },
-    { value: String(elapsed.minutes).padStart(2, '0'), label: pluralRu(elapsed.minutes, 'минута', 'минуты', 'минут') },
-    { value: String(elapsed.seconds).padStart(2, '0'), label: pluralRu(elapsed.seconds, 'секунда', 'секунды', 'секунд') },
-  ];
+  const titleY = useTransform(smoothScroll, [0, 1], prefersReduced ? [0, 0] : [0, 56]);
+  const photoY = useTransform(smoothScroll, [0, 1], prefersReduced ? [0, 0] : [0, -24]);
+  const photoScale = useTransform(smoothScroll, [0, 1], prefersReduced ? [1, 1] : [1, 1.03]);
 
   return (
     <section
@@ -78,8 +159,8 @@ export default function HeroSection() {
         style={{ y: titleY }}
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.9, ease: [0.32, 0.72, 0, 1] }}
-        className="pointer-events-none absolute inset-x-0 top-[max(4.5rem,11vh)] z-10 flex flex-col items-center px-3 text-center"
+        transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+        className="pointer-events-none absolute inset-x-0 top-[max(4.5rem,11vh)] z-10 flex flex-col items-center px-3 text-center will-change-transform"
       >
         <p className="text-[12px] uppercase tracking-[0.22em] text-[#8C877E]">
           {CONFIG.startDateLabel}
@@ -94,13 +175,14 @@ export default function HeroSection() {
         style={{ y: photoY, scale: photoScale }}
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 1.0, delay: 0.08, ease: [0.32, 0.72, 0, 1] }}
-        className="pointer-events-none relative z-20 mx-auto mt-[clamp(7.5rem,21vh,10.5rem)] flex w-full items-end justify-center px-2"
+        transition={{ duration: 1.0, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+        className="pointer-events-none relative z-20 mx-auto mt-[clamp(7.5rem,21vh,10.5rem)] flex w-full items-end justify-center px-2 will-change-transform"
       >
         <img
           src={CONFIG.heroPhotoSrc}
           alt="Мы вместе"
           draggable="false"
+          decoding="async"
           className="h-[68svh] max-h-[610px] w-auto select-none object-contain object-bottom drop-shadow-[0_18px_48px_rgba(0,0,0,0.65)]"
         />
       </motion.div>
@@ -115,46 +197,20 @@ export default function HeroSection() {
         }}
       />
 
-      {/* Живой таймер поверх нижней зоны (z-40) */}
+      {/* Изолированный живой таймер поверх нижней зоны (z-40) */}
       <motion.div
         initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.85, delay: 0.2, ease: [0.32, 0.72, 0, 1] }}
+        transition={{ duration: 0.85, delay: 0.18, ease: [0.22, 1, 0.36, 1] }}
         className="relative z-40 -mt-28 w-full px-4 pb-7"
       >
-        <div className="grid grid-cols-4 gap-2">
-          {timeCells.map((cell) => (
-            <div
-              key={cell.label}
-              className="liquid-glass flex flex-col items-center justify-center rounded-2xl px-1.5 py-3 text-center"
-            >
-              <span className="tabular-nums text-[22px] font-medium leading-none tracking-[-0.02em] text-[#F3EFE6]">
-                {cell.value}
-              </span>
-              <span className="mt-1.5 text-[11px] leading-none text-[#8C877E]">{cell.label}</span>
-            </div>
-          ))}
-        </div>
-
-        {elapsed.isAnniversary && (
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, ease: [0.32, 0.72, 0, 1] }}
-            className="mt-3 flex justify-center"
-          >
-            <div className="liquid-glass-accent inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-[12px] tracking-[0.06em] text-[#F3EFE6]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#B85C5C]" aria-hidden="true" />
-              <span>{CONFIG.anniversaryBadge}</span>
-            </div>
-          </motion.div>
-        )}
+        <LiveTimer prefersReduced={prefersReduced} />
 
         {/* Мягкая направляющая подсказка вниз */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ duration: 0.9, delay: 0.7 }}
+          transition={{ duration: 0.9, delay: 0.65 }}
           className="mt-6 flex items-center justify-center gap-1.5 text-[11px] uppercase tracking-[0.2em] text-[#8C877E]/80"
         >
           <span>Листай дальше</span>

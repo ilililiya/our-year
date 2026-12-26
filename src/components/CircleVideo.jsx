@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Pause, Play } from 'lucide-react';
 import { CIRCLE_VIDEO } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
@@ -12,6 +12,7 @@ const RADIUS = (RING_SIZE - STROKE * 2) / 2;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 export default function CircleVideo() {
+  const prefersReduced = useReducedMotion();
   const videoRef = useRef(null);
   const flashTimerRef = useRef(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -88,12 +89,33 @@ export default function CircleVideo() {
       </h3>
 
       {/* Идеально круглый плеер с тонким кольцом прогресса по окружности */}
-      <button
+      <motion.button
         type="button"
         onClick={togglePlay}
+        whileTap={{ scale: 0.975 }}
+        transition={{ type: 'spring', bounce: 0, duration: 0.18 }}
         aria-label={isPlaying ? 'Поставить кружочек на паузу' : 'Воспроизвести кружочек'}
         className="relative mt-8 flex h-[296px] w-[296px] items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B85C5C]"
       >
+        {/* Дышащее радиальное свечение (чистый GPU opacity) во время воспроизведения */}
+        <motion.div
+          aria-hidden="true"
+          animate={
+            isPlaying && !prefersReduced
+              ? { opacity: [0.22, 0.52, 0.22] }
+              : { opacity: isPlaying ? 0.35 : 0 }
+          }
+          transition={
+            isPlaying && !prefersReduced
+              ? { duration: 3.2, repeat: Infinity, ease: 'easeInOut' }
+              : { duration: 0.45, ease: [0.22, 1, 0.36, 1] }
+          }
+          className="pointer-events-none absolute -inset-6 rounded-full blur-[34px]"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(184, 92, 92, 0.36) 0%, rgba(243, 239, 230, 0.08) 52%, transparent 74%)',
+          }}
+        />
         {/* SVG-кольцо прогресса */}
         <svg
           width={RING_SIZE}
@@ -148,8 +170,8 @@ export default function CircleVideo() {
 
           {/* Кнопка Play: полностью исчезает при воспроизведении */}
           <div
-            className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0B0B0C]/25 transition-opacity duration-200 ${
-              isPlaying ? 'opacity-0' : 'opacity-100'
+            className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0B0B0C]/25 transition-all duration-200 ${
+              isPlaying ? 'scale-95 opacity-0' : 'scale-100 opacity-100'
             }`}
           >
             <span className="liquid-glass flex h-16 w-16 items-center justify-center rounded-full text-[#F3EFE6]">
@@ -165,7 +187,7 @@ export default function CircleVideo() {
                 initial={{ opacity: 0, scale: 0.85 }}
                 animate={{ opacity: 0.92, scale: 1 }}
                 exit={{ opacity: 0, scale: 1.08 }}
-                transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                 className="pointer-events-none absolute inset-0 flex items-center justify-center"
               >
                 <span className="liquid-glass flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
@@ -179,7 +201,7 @@ export default function CircleVideo() {
             )}
           </AnimatePresence>
         </div>
-      </button>
+      </motion.button>
 
       <p className="mt-6 max-w-[300px] text-[14px] leading-[1.5] text-[#F3EFE6]/80">
         {CIRCLE_VIDEO.caption}

@@ -10,6 +10,7 @@ export default function BonusCards({ onOpenDogLightbox }) {
   const videoRef = useRef(null);
   const progressBarRef = useRef(null);
   const flashTimerRef = useRef(null);
+  const isScrubbingRef = useRef(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -33,7 +34,7 @@ export default function BonusCards({ onOpenDogLightbox }) {
     let rafId = null;
     const tick = () => {
       const vid = videoRef.current;
-      if (vid && vid.duration) {
+      if (vid && vid.duration && !isScrubbingRef.current) {
         setProgress(Math.min(1, vid.currentTime / vid.duration));
       }
       rafId = requestAnimationFrame(tick);
@@ -68,15 +69,33 @@ export default function BonusCards({ onOpenDogLightbox }) {
     }
   };
 
-  const handleSeek = (e) => {
-    e.stopPropagation();
+  const seekByClientX = (clientX) => {
     const vid = videoRef.current;
     const bar = progressBarRef.current;
     if (!vid || !bar || !vid.duration) return;
     const rect = bar.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     vid.currentTime = ratio * vid.duration;
     setProgress(ratio);
+  };
+
+  const handleSeekPointerDown = (e) => {
+    e.stopPropagation();
+    isScrubbingRef.current = true;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    seekByClientX(e.clientX);
+  };
+
+  const handleSeekPointerMove = (e) => {
+    if (!isScrubbingRef.current) return;
+    e.stopPropagation();
+    seekByClientX(e.clientX);
+  };
+
+  const handleSeekPointerUp = (e) => {
+    if (!isScrubbingRef.current) return;
+    e.stopPropagation();
+    isScrubbingRef.current = false;
   };
 
   return (
@@ -172,15 +191,20 @@ export default function BonusCards({ onOpenDogLightbox }) {
               )}
             </AnimatePresence>
 
-            {/* Тонкая полоса прогресса внизу с возможностью перемотки тапом */}
+            {/* Тонкая полоса прогресса внизу с возможностью перемотки тапом и свайпом */}
             <div
               ref={progressBarRef}
-              onClick={handleSeek}
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={handleSeekPointerDown}
+              onPointerMove={handleSeekPointerMove}
+              onPointerUp={handleSeekPointerUp}
+              onPointerCancel={handleSeekPointerUp}
               role="slider"
               aria-label="Прогресс видео"
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={Math.round(progress * 100)}
+              style={{ touchAction: 'none' }}
               className="absolute inset-x-0 bottom-0 z-20 cursor-pointer px-3.5 pb-3 pt-6"
             >
               <div className="h-[3px] w-full overflow-hidden rounded-full bg-[#F3EFE6]/25">
@@ -204,8 +228,10 @@ export default function BonusCards({ onOpenDogLightbox }) {
           transition={{ duration: 0.7, delay: 0.05, ease: [0.32, 0.72, 0, 1] }}
           className="liquid-glass overflow-hidden rounded-[24px] p-3"
         >
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.985 }}
+            transition={{ type: 'spring', bounce: 0, duration: 0.18 }}
             onClick={() => {
               triggerLightHaptic();
               onOpenDogLightbox();
@@ -217,9 +243,10 @@ export default function BonusCards({ onOpenDogLightbox }) {
               src={dogItem.src}
               alt={dogItem.caption}
               loading="lazy"
-              className="aspect-[4/5] w-full object-cover transition-transform duration-500 active:scale-[0.99]"
+              decoding="async"
+              className="aspect-[4/5] w-full object-cover"
             />
-          </button>
+          </motion.button>
           <p className="px-2 pb-1.5 pt-3.5 text-center text-[14px] leading-[1.45] text-[#F3EFE6]/85">
             {dogItem.caption}
           </p>

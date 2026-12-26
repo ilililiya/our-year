@@ -21,6 +21,7 @@ export default function PinLockScreen({ onUnlock }) {
   const digitsRef = useRef('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isUnlocking, setIsUnlocking] = useState(false);
+  const [pressedKey, setPressedKey] = useState(null);
   const shakeControls = useAnimationControls();
 
   useEffect(() => {
@@ -67,7 +68,7 @@ export default function PinLockScreen({ onUnlock }) {
           setIsUnlocking(true);
           setTimeout(() => {
             onUnlock();
-          }, 220);
+          }, 240);
         } else {
           triggerLightHaptic();
           audioManager.primeOnUserGesture();
@@ -109,10 +110,10 @@ export default function PinLockScreen({ onUnlock }) {
   return (
     <motion.div
       key="pin-lock"
-      initial={{ opacity: 1 }}
-      exit={{ opacity: 0, scale: 1.03, filter: 'blur(8px)' }}
-      transition={{ duration: 0.6, ease: [0.32, 0.72, 0, 1] }}
-      className="fixed inset-0 z-50 mx-auto flex min-h-[100svh] max-w-[430px] flex-col items-center justify-between bg-[#0B0B0C] px-8 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))]"
+      initial={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 1.045 }}
+      transition={{ duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
+      className="fixed inset-0 z-50 mx-auto flex min-h-[100svh] max-w-[430px] flex-col items-center justify-between bg-[#0B0B0C] px-8 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))] will-change-transform"
     >
       {/* Еле заметное тёплое радиальное свечение */}
       <div
@@ -125,7 +126,7 @@ export default function PinLockScreen({ onUnlock }) {
       <motion.div
         initial={{ opacity: 0, y: -8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: [0.32, 0.72, 0, 1] }}
+        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
         className="relative z-10 flex items-center gap-2 rounded-full px-4 py-2 text-[13px] tracking-[0.01em] text-[#F3EFE6]/75 liquid-glass-subtle"
       >
         <Headphones className="h-[15px] w-[15px] text-[#B85C5C]" strokeWidth={1.6} />
@@ -137,7 +138,7 @@ export default function PinLockScreen({ onUnlock }) {
         <motion.h1
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.65, delay: 0.06, ease: [0.32, 0.72, 0, 1] }}
+          transition={{ duration: 0.65, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
           className="font-serif text-[36px] font-light leading-none tracking-[-0.01em] text-[#F3EFE6]"
         >
           {CONFIG.pinTitle}
@@ -157,20 +158,34 @@ export default function PinLockScreen({ onUnlock }) {
             return (
               <motion.span
                 key={i}
-                animate={{
-                  scale: filled ? 1.15 : 1,
-                  backgroundColor: filled
-                    ? errorMsg
-                      ? '#B85C5C'
-                      : '#F3EFE6'
-                    : 'rgba(243, 239, 230, 0)',
-                  borderColor: errorMsg
-                    ? 'rgba(184, 92, 92, 0.75)'
-                    : filled
-                      ? '#F3EFE6'
-                      : 'rgba(243, 239, 230, 0.35)',
-                }}
-                transition={{ type: 'spring', bounce: 0.25, duration: 0.25 }}
+                animate={
+                  isUnlocking
+                    ? {
+                        scale: [1.15, 1.35, 1.08],
+                        backgroundColor: '#F3EFE6',
+                        borderColor: '#F3EFE6',
+                        boxShadow: '0 0 14px rgba(243, 239, 230, 0.55)',
+                      }
+                    : {
+                        scale: filled ? 1.15 : 1,
+                        backgroundColor: filled
+                          ? errorMsg
+                            ? '#B85C5C'
+                            : '#F3EFE6'
+                          : 'rgba(243, 239, 230, 0)',
+                        borderColor: errorMsg
+                          ? 'rgba(184, 92, 92, 0.75)'
+                          : filled
+                            ? '#F3EFE6'
+                            : 'rgba(243, 239, 230, 0.35)',
+                        boxShadow: '0 0 0 rgba(243, 239, 230, 0)',
+                      }
+                }
+                transition={
+                  isUnlocking
+                    ? { duration: 0.24, delay: i * 0.03, ease: [0.22, 1, 0.36, 1] }
+                    : { type: 'spring', bounce: 0.2, duration: 0.24 }
+                }
                 className="h-3.5 w-3.5 rounded-full border"
               />
             );
@@ -182,6 +197,7 @@ export default function PinLockScreen({ onUnlock }) {
             <motion.p
               initial={{ opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               className="text-[13px] text-[#B85C5C]"
             >
               {errorMsg}
@@ -190,21 +206,27 @@ export default function PinLockScreen({ onUnlock }) {
         </div>
       </div>
 
-      {/* Нижняя стеклянная клавиатура */}
+      {/* Нижняя стеклянная клавиатура с 0ms откликом на pointerdown */}
       <div className="relative z-10 grid w-full max-w-[276px] grid-cols-3 justify-items-center gap-y-4">
         {KEYPAD_ROWS.flat().map((key, idx) => {
           if (key === '') {
             return <div key={`empty-${idx}`} className="h-[72px] w-[72px]" />;
           }
 
+          const isPressed = pressedKey === key;
+
           if (key === 'delete') {
             return (
               <motion.button
                 key="delete"
                 type="button"
+                onPointerDown={() => setPressedKey('delete')}
+                onPointerUp={() => setPressedKey(null)}
+                onPointerCancel={() => setPressedKey(null)}
+                onPointerLeave={() => setPressedKey(null)}
                 onClick={handleDelete}
-                whileTap={{ scale: 0.92 }}
-                transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
+                animate={{ scale: isPressed ? 0.91 : 1 }}
+                transition={{ type: 'spring', stiffness: 600, damping: 32 }}
                 aria-label="Удалить последнюю цифру"
                 className="flex h-[72px] w-[72px] items-center justify-center rounded-full text-[#F3EFE6]/70 transition-colors active:text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
               >
@@ -217,9 +239,18 @@ export default function PinLockScreen({ onUnlock }) {
             <motion.button
               key={key}
               type="button"
+              onPointerDown={() => setPressedKey(key)}
+              onPointerUp={() => setPressedKey(null)}
+              onPointerCancel={() => setPressedKey(null)}
+              onPointerLeave={() => setPressedKey(null)}
               onClick={() => handleDigit(key)}
-              whileTap={{ scale: 0.94, backgroundColor: 'rgba(243, 239, 230, 0.16)' }}
-              transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
+              animate={{
+                scale: isPressed ? 0.93 : 1,
+                backgroundColor: isPressed
+                  ? 'rgba(243, 239, 230, 0.18)'
+                  : 'rgba(24, 24, 27, 0.65)',
+              }}
+              transition={{ type: 'spring', stiffness: 620, damping: 34 }}
               aria-label={`Цифра ${key}`}
               className="liquid-glass tabular-nums flex h-[72px] w-[72px] select-none items-center justify-center rounded-full text-[28px] font-light text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
             >

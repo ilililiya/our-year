@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AnimatePresence,
   animate,
   motion,
   useMotionValue,
+  useMotionValueEvent,
+  useReducedMotion,
   useTransform,
 } from 'framer-motion';
 import {
@@ -21,67 +23,154 @@ import { triggerLightHaptic, triggerMediumHaptic } from '../utils/haptics.js';
 import { OutlineHeart } from './Accents.jsx';
 
 // Проекция импульса по Apple WWDC "Designing Fluid Interfaces"
-function project(velocityPxPerSec, decelerationRate = 0.992) {
+function project(velocityPxPerSec, decelerationRate = 0.99) {
   return ((velocityPxPerSec / 1000) * decelerationRate) / (1 - decelerationRate);
 }
 
-// Направленный вылет с наследованием реальной скорости пальца vx
-const EXIT_VARIANTS = {
-  exit: (custom) => {
-    const dir = custom?.dir ?? -1;
-    const vx = custom?.vx ?? 0;
-    const extra = Math.min(180, Math.abs(vx) * 0.08);
-    return {
-      x: dir * (420 + extra),
-      y: 24,
-      rotate: dir * 16,
-      opacity: 0,
-      scale: 0.96,
-      transition: {
-        duration: 0.34,
-        ease: [0.22, 1, 0.36, 1],
-      },
-    };
-  },
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+const REST_TARGETS = {
+  0: { scale: 1, y: 0, rotate: 0, opacity: 1 },
+  1: { scale: 0.94, y: 14, rotate: -1.6, opacity: 0.82 },
+  2: { scale: 0.885, y: 26, rotate: 2.0, opacity: 0.46 },
 };
 
-function TopCard({
+const SETTLE_SPRING = {
+  type: 'spring',
+  stiffness: 380,
+  damping: 32,
+  mass: 0.85,
+};
+
+const RETURN_SPRING = {
+  type: 'spring',
+  stiffness: 360,
+  damping: 32,
+  mass: 0.85,
+};
+
+function StackCard({
   item,
-  stackPull,
+  depth,
+  leavingInfo,
+  enterFromBack,
+  isInitialMount,
+  dragProgress,
+  isDraggingTopRef,
+  dragCancelTick,
   showSwipeHint,
   onCommitSwipe,
+  onCancelSwipe,
   onOpenLightbox,
 }) {
-  const x = useMotionValue(0);
-  const y = useMotionValue(0);
-  const rotate = useTransform(x, [-240, 0, 240], [-14, 0, 14]);
-  const cardOpacity = useTransform(x, [-360, -240, 0, 240, 360], [0.55, 0.95, 1, 0.95, 0.55]);
+  const prefersReduced = useReducedMotion();
+  const isTop = depth === 0 && !leavingInfo;
 
-  const dragDistanceRef = useRef(0);
+  // Начальные значения при монтировании без рывков
+  const getInitialValues = () => {
+    if (enterFromBack && depth === 0) {
+      return {
+        x: prefersReduced ? 0 : -340,
+        y: prefersReduced ? 0 : 14,
+        scale: 1,
+        rotate: prefersReduced ? 0 : -11,
+        opacity: 0,
+      };
+    }
+    if (!isInitialMount && depth >= 2) {
+      return {
+        x: 0,
+        y: prefersReduced ? 26 : 34,
+        scale: prefersReduced ? 0.885 : 0.84,
+        rotate: prefersReduced ? 0 : 2.6,
+        opacity: 0,
+      };
+    }
+    const rest = REST_TARGETS[Math.min(2, Math.max(0, depth))];
+    return {
+      x: 0,
+      y: rest.y,
+      scale: rest.scale,
+      rotate: prefersReduced ? 0 : rest.rotate,
+      opacity: rest.opacity,
+    };
+  };
+
+  const initialRef = useRef(null);
+  if (!initialRef.current) {
+    initialRef.current = getInitialValues();
+  }
+
+  const x = useMotionValue(initialRef.current.x);
+  const y = useMotionValue(initialRef.current.y);
+  const cardScale = useMotionValue(initialRef.current.scale);
+  const cardRotate = useMotionValue(initialRef.current.rotate);
+  const cardOpacity = useMotionValue(initialRef.current.opacity);
+
+  // Лёгкий световой блик при свайпе — чистый opacity, 0 стоимости на GPU
+  const sheenOpacity = useTransform(x, [-220, 0, 220], [0.16, 0, 0.16]);
+
+  const activeAnimsRef = useRef([]);
+  const pointerRef = useRef({
+    activeId: null,
+    state: 'idle', // 'idle' | 'pending' | 'dragging' | 'scrolling'
+    startX: 0,
+    startY: 0,
+    grabBaseX: 0,
+    grabBaseY: 0,
+    pivotFactor: 1,
+    samples: [],
+  });
+  const wasDraggedRef = useRef(false);
+
+  // Видео-состояние (только для видео-карточек)
   const videoRef = useRef(null);
   const progressBarRef = useRef(null);
   const flashTimerRef = useRef(null);
-
+  const isScrubbingRef = useRef(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
   const [progress, setProgress] = useState(0);
   const [flashIcon, setFlashIcon] = useState(null);
+
+  const stopAllAnims = useCallback(() => {
+    activeAnimsRef.current.forEach((ctrl) => {
+      try {
+        ctrl?.stop?.();
+      } catch {
+        // безопасно игнорируем
+      }
+    });
+    activeAnimsRef.current = [];
+  }, []);
 
   useEffect(() => {
     const vid = videoRef.current;
     return () => {
+      stopAllAnims();
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
       if (vid && !vid.paused) {
         audioManager.onVideoStop(vid);
       }
     };
-  }, []);
+  }, [stopAllAnims]);
+
+  // Ставим видео на паузу, если карточка ушла с верхнего слоя
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!isTop && vid && !vid.paused) {
+      vid.pause();
+    }
+  }, [isTop]);
 
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = null;
     const tick = () => {
       const vid = videoRef.current;
-      if (vid && vid.duration) {
+      if (vid && vid.duration && !isScrubbingRef.current) {
         setProgress(Math.min(1, vid.currentTime / vid.duration));
       }
       rafId = requestAnimationFrame(tick);
@@ -91,6 +180,112 @@ function TopCard({
       if (rafId) cancelAnimationFrame(rafId);
     };
   }, [isPlaying]);
+
+  // 1:1 непрерывная 4-DOF интерполяция подложек (scale, y, rotate, opacity) во время драга верхней карточки
+  useMotionValueEvent(dragProgress, 'change', (p) => {
+    if (!isDraggingTopRef.current || leavingInfo) return;
+    if (depth === 1) {
+      stopAllAnims();
+      cardScale.set(lerp(REST_TARGETS[1].scale, REST_TARGETS[0].scale, p));
+      y.set(lerp(REST_TARGETS[1].y, REST_TARGETS[0].y, p));
+      cardRotate.set(prefersReduced ? 0 : lerp(REST_TARGETS[1].rotate, REST_TARGETS[0].rotate, p));
+      cardOpacity.set(lerp(REST_TARGETS[1].opacity, REST_TARGETS[0].opacity, p));
+    } else if (depth === 2) {
+      stopAllAnims();
+      cardScale.set(lerp(REST_TARGETS[2].scale, REST_TARGETS[1].scale, p));
+      y.set(lerp(REST_TARGETS[2].y, REST_TARGETS[1].y, p));
+      cardRotate.set(prefersReduced ? 0 : lerp(REST_TARGETS[2].rotate, REST_TARGETS[1].rotate, p));
+      cardOpacity.set(lerp(REST_TARGETS[2].opacity, REST_TARGETS[1].opacity, p));
+    }
+  });
+
+  // Плавное дотягивание из текущего живого значения при смене глубины, вылете или отмене свайпа
+  const isLeaving = Boolean(leavingInfo);
+  const leaveDir = leavingInfo?.dir ?? -1;
+  const leaveVx = leavingInfo?.vx ?? 0;
+  const leaveVy = leavingInfo?.vy ?? 0;
+
+  useEffect(() => {
+    stopAllAnims();
+
+    if (isLeaving) {
+      if (videoRef.current && !videoRef.current.paused) {
+        videoRef.current.pause();
+      }
+      if (prefersReduced) {
+        activeAnimsRef.current = [
+          animate(cardOpacity, 0, { duration: 0.2, ease: 'easeOut' }),
+          animate(cardScale, 0.96, { duration: 0.2, ease: 'easeOut' }),
+        ];
+        return;
+      }
+
+      const targetX = leaveDir * (430 + Math.min(180, Math.abs(leaveVx) * 0.08));
+      const targetY = y.get() + 20 + Math.max(-40, Math.min(60, leaveVy * 0.04));
+      const targetRot = leaveDir * 15;
+
+      activeAnimsRef.current = [
+        animate(x, targetX, {
+          type: 'spring',
+          stiffness: 250,
+          damping: 27,
+          mass: 0.85,
+          velocity: leaveVx,
+        }),
+        animate(y, targetY, {
+          type: 'spring',
+          stiffness: 240,
+          damping: 28,
+          mass: 0.85,
+          velocity: leaveVy * 0.25,
+        }),
+        animate(cardRotate, targetRot, {
+          type: 'spring',
+          stiffness: 260,
+          damping: 26,
+        }),
+        animate(cardOpacity, 0, {
+          duration: 0.3,
+          ease: [0.32, 0.72, 0, 1],
+        }),
+      ];
+      return;
+    }
+
+    const clampedDepth = Math.min(2, Math.max(0, depth));
+    const target = REST_TARGETS[clampedDepth];
+    const springCfg = prefersReduced
+      ? { duration: 0.2, ease: 'easeOut' }
+      : enterFromBack && depth === 0
+        ? RETURN_SPRING
+        : SETTLE_SPRING;
+
+    activeAnimsRef.current = [
+      animate(x, 0, springCfg),
+      animate(y, target.y, springCfg),
+      animate(cardScale, target.scale, springCfg),
+      animate(cardRotate, prefersReduced ? 0 : target.rotate, springCfg),
+      animate(cardOpacity, target.opacity, {
+        duration: prefersReduced ? 0.18 : 0.24,
+        ease: [0.22, 1, 0.36, 1],
+      }),
+    ];
+  }, [
+    depth,
+    isLeaving,
+    leaveDir,
+    leaveVx,
+    leaveVy,
+    dragCancelTick,
+    enterFromBack,
+    prefersReduced,
+    stopAllAnims,
+    x,
+    y,
+    cardScale,
+    cardRotate,
+    cardOpacity,
+  ]);
 
   const triggerFlash = (iconName) => {
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
@@ -116,50 +311,168 @@ function TopCard({
     }
   };
 
-  const handleSeek = (e) => {
-    e.stopPropagation();
+  const seekByClientX = (clientX) => {
     const vid = videoRef.current;
     const bar = progressBarRef.current;
     if (!vid || !bar || !vid.duration) return;
     const rect = bar.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     vid.currentTime = ratio * vid.duration;
     setProgress(ratio);
   };
 
-  const handleDragStart = () => {
-    dragDistanceRef.current = 0;
+  const handleSeekPointerDown = (e) => {
+    e.stopPropagation();
+    isScrubbingRef.current = true;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    seekByClientX(e.clientX);
   };
 
-  const handleDrag = (_, info) => {
-    const dist = Math.hypot(info.offset.x, info.offset.y);
-    dragDistanceRef.current = Math.max(dragDistanceRef.current, dist);
-    const pull = Math.min(1, Math.abs(info.offset.x) / 165);
-    stackPull.set(pull);
+  const handleSeekPointerMove = (e) => {
+    if (!isScrubbingRef.current) return;
+    e.stopPropagation();
+    seekByClientX(e.clientX);
   };
 
-  const handleDragEnd = (_, info) => {
-    const projectedX = info.offset.x + project(info.velocity.x, 0.988) * 0.36;
-    const committed = Math.abs(projectedX) > 95 || Math.abs(info.offset.x) > 80;
+  const handleSeekPointerUp = (e) => {
+    if (!isScrubbingRef.current) return;
+    e.stopPropagation();
+    isScrubbingRef.current = false;
+  };
+
+  const handlePointerDown = (e) => {
+    if (!isTop) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    stopAllAnims();
+    wasDraggedRef.current = false;
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relY = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5;
+    const pivotFactor = relY > 0.58 ? 0.55 : 1.0;
+
+    pointerRef.current = {
+      activeId: e.pointerId,
+      state: 'pending',
+      startX: e.clientX,
+      startY: e.clientY,
+      grabBaseX: x.get(),
+      grabBaseY: y.get(),
+      pivotFactor,
+      samples: [{ x: e.clientX, y: e.clientY, t: performance.now() }],
+    };
+  };
+
+  const handlePointerMove = (e) => {
+    const p = pointerRef.current;
+    if (!isTop || p.activeId !== e.pointerId || p.state === 'scrolling' || p.state === 'idle') {
+      return;
+    }
+
+    const dx = e.clientX - p.startX;
+    const dy = e.clientY - p.startY;
+
+    if (p.state === 'pending') {
+      if (Math.abs(dy) > 9 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+        p.state = 'scrolling';
+        return;
+      }
+      if (Math.abs(dx) > 7 && Math.abs(dx) >= Math.abs(dy) * 0.85) {
+        p.state = 'dragging';
+        wasDraggedRef.current = true;
+        isDraggingTopRef.current = true;
+        try {
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        } catch {
+          // игнорируем если браузер не поддерживает
+        }
+      } else {
+        return;
+      }
+    }
+
+    const now = performance.now();
+    p.samples.push({ x: e.clientX, y: e.clientY, t: now });
+    while (p.samples.length > 6 || (p.samples.length > 2 && now - p.samples[0].t > 100)) {
+      p.samples.shift();
+    }
+
+    const nextX = p.grabBaseX + dx;
+    const nextY = p.grabBaseY + dy * 0.24 - Math.min(8, Math.abs(nextX) * 0.025);
+
+    x.set(nextX);
+    y.set(nextY);
+    if (!prefersReduced) {
+      cardRotate.set((nextX / 220) * 13 * p.pivotFactor);
+    }
+    dragProgress.set(Math.min(1, Math.abs(nextX) / 155));
+  };
+
+  const finishGesture = (e, isCancel) => {
+    const p = pointerRef.current;
+    if (p.activeId !== e.pointerId) return;
+
+    const wasDragging = p.state === 'dragging';
+    p.activeId = null;
+    p.state = 'idle';
+
+    if (!wasDragging) return;
+
+    // Вычисляем реальную скорость пальца (px/s) по последним сэмплам
+    let vx = 0;
+    let vy = 0;
+    if (p.samples.length >= 2) {
+      const first = p.samples[0];
+      const last = p.samples[p.samples.length - 1];
+      const dt = Math.max(12, last.t - first.t) / 1000;
+      vx = Math.max(-3200, Math.min(3200, (last.x - first.x) / dt));
+      vy = Math.max(-2400, Math.min(2400, (last.y - first.y) / dt));
+    }
+
+    const currentX = x.get();
+    const projectedX = currentX + project(vx, 0.99) * 0.42;
+    const committed =
+      !isCancel &&
+      (Math.abs(projectedX) > 86 || Math.abs(currentX) > 76 || Math.abs(vx) > 500);
 
     if (committed) {
-      const flyDir = projectedX < 0 ? -1 : 1;
+      const flyDir = (Math.abs(vx) > 220 ? vx : currentX) < 0 ? -1 : 1;
       if (videoRef.current && !videoRef.current.paused) {
         videoRef.current.pause();
       }
-      onCommitSwipe(flyDir, info.velocity.x);
+      onCommitSwipe(item.id, flyDir, vx, vy);
     } else {
-      // Мягкий возврат карточки и подложки при отмене свайпа
-      animate(stackPull, 0, {
-        type: 'spring',
-        stiffness: 360,
-        damping: 32,
-      });
+      onCancelSwipe();
+      stopAllAnims();
+      const cancelSpring = prefersReduced
+        ? { duration: 0.18, ease: 'easeOut' }
+        : { type: 'spring', stiffness: 420, damping: 32, velocity: vx };
+      activeAnimsRef.current = [
+        animate(x, 0, cancelSpring),
+        animate(
+          y,
+          0,
+          prefersReduced
+            ? { duration: 0.18, ease: 'easeOut' }
+            : { type: 'spring', stiffness: 420, damping: 32, velocity: vy * 0.25 }
+        ),
+        animate(
+          cardRotate,
+          0,
+          prefersReduced
+            ? { duration: 0.18, ease: 'easeOut' }
+            : { type: 'spring', stiffness: 420, damping: 32 }
+        ),
+      ];
     }
   };
 
-  const handleTap = () => {
-    if (dragDistanceRef.current > 10) return;
+  const handleClick = () => {
+    if (!isTop) return;
+    if (wasDraggedRef.current) {
+      wasDraggedRef.current = false;
+      return;
+    }
     if (item.type === 'video') {
       toggleVideo();
       return;
@@ -168,72 +481,95 @@ function TopCard({
     onOpenLightbox();
   };
 
+  const zIndex = isLeaving ? 40 + (leavingInfo.seq % 100) : depth === 0 ? 30 : depth === 1 ? 20 : 10;
+
   return (
     <motion.div
-      variants={EXIT_VARIANTS}
-      exit="exit"
       style={{
         x,
         y,
-        rotate,
+        scale: cardScale,
+        rotate: cardRotate,
         opacity: cardOpacity,
-        zIndex: 30,
-        touchAction: 'none',
+        zIndex,
+        touchAction: isTop ? 'pan-y' : 'none',
+        pointerEvents: isTop ? 'auto' : 'none',
       }}
-      drag
-      dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
-      dragElastic={0.85}
-      dragTransition={{ bounceStiffness: 420, bounceDamping: 32 }}
-      onDragStart={handleDragStart}
-      onDrag={handleDrag}
-      onDragEnd={handleDragEnd}
-      onClick={handleTap}
-      className="absolute inset-0 cursor-grab overflow-hidden rounded-[24px] border border-[#F3EFE6]/12 bg-[#141416] shadow-[0_22px_54px_rgba(0,0,0,0.62)] will-change-transform active:cursor-grabbing"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={(e) => finishGesture(e, false)}
+      onPointerCancel={(e) => finishGesture(e, true)}
+      onClick={handleClick}
+      aria-hidden={!isTop}
+      className={`absolute inset-0 overflow-hidden rounded-[24px] border bg-[#141416] will-change-transform ${
+        isTop
+          ? 'cursor-grab border-[#F3EFE6]/12 shadow-[0_22px_54px_rgba(0,0,0,0.62)] active:cursor-grabbing'
+          : depth === 1
+            ? 'border-[#F3EFE6]/10 shadow-[0_18px_42px_rgba(0,0,0,0.52)]'
+            : 'border-[#F3EFE6]/8 shadow-[0_14px_34px_rgba(0,0,0,0.45)]'
+      }`}
     >
       {item.type === 'video' ? (
         <div className="relative h-full w-full bg-[#0B0B0C]">
-          <video
-            ref={videoRef}
-            src={item.src}
-            poster={item.poster}
-            playsInline
-            preload="metadata"
-            onPlay={(e) => {
-              setIsPlaying(true);
-              audioManager.onVideoPlay(e.currentTarget);
-            }}
-            onPause={(e) => {
-              setIsPlaying(false);
-              audioManager.onVideoStop(e.currentTarget);
-            }}
-            onEnded={(e) => {
-              setIsPlaying(false);
-              setProgress(0);
-              audioManager.onVideoStop(e.currentTarget);
-            }}
-            className="h-full w-full object-cover"
+          {/* Постер всегда лежит базовым слоем — 0 чёрных вспышек на iOS Safari */}
+          <img
+            src={item.poster}
+            alt={item.caption || 'Видео из главы'}
+            draggable="false"
+            decoding="async"
+            className="h-full w-full select-none object-cover"
           />
 
+          {isTop && (
+            <video
+              ref={videoRef}
+              src={item.src}
+              poster={item.poster}
+              playsInline
+              preload="metadata"
+              onLoadedData={() => setVideoReady(true)}
+              onPlay={(e) => {
+                setVideoReady(true);
+                setIsPlaying(true);
+                audioManager.onVideoPlay(e.currentTarget);
+              }}
+              onPause={(e) => {
+                setIsPlaying(false);
+                audioManager.onVideoStop(e.currentTarget);
+              }}
+              onEnded={(e) => {
+                setIsPlaying(false);
+                setProgress(0);
+                audioManager.onVideoStop(e.currentTarget);
+              }}
+              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ${
+                videoReady || isPlaying ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+          )}
+
           {/* Кнопка Play: полностью исчезает при воспроизведении */}
-          <div
-            className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0B0B0C]/20 transition-opacity duration-200 ${
-              isPlaying ? 'opacity-0' : 'opacity-100'
-            }`}
-          >
-            <span className="liquid-glass flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
-              <Play className="ml-0.5 h-6 w-6" strokeWidth={1.6} />
-            </span>
-          </div>
+          {isTop && (
+            <div
+              className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0B0B0C]/20 transition-opacity duration-200 ${
+                isPlaying ? 'opacity-0' : 'opacity-100'
+              }`}
+            >
+              <span className="liquid-glass flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
+                <Play className="ml-0.5 h-6 w-6" strokeWidth={1.6} />
+              </span>
+            </div>
+          )}
 
           {/* Короткий 400мс всплывающий индикатор при тапе */}
           <AnimatePresence>
-            {flashIcon && (
+            {isTop && flashIcon && (
               <motion.div
                 key={`${flashIcon}-${Date.now()}`}
                 initial={{ opacity: 0, scale: 0.85 }}
                 animate={{ opacity: 0.92, scale: 1 }}
                 exit={{ opacity: 0, scale: 1.08 }}
-                transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                 className="pointer-events-none absolute inset-0 flex items-center justify-center"
               >
                 <span className="liquid-glass flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
@@ -247,25 +583,31 @@ function TopCard({
             )}
           </AnimatePresence>
 
-          {/* Тонкая полоса прогресса внизу с перемоткой тапом */}
-          <div
-            ref={progressBarRef}
-            onClick={handleSeek}
-            onPointerDown={(e) => e.stopPropagation()}
-            role="slider"
-            aria-label="Прогресс видео"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(progress * 100)}
-            className="absolute inset-x-0 bottom-0 z-20 cursor-pointer px-4 pb-3 pt-6"
-          >
-            <div className="h-[3px] w-full overflow-hidden rounded-full bg-[#F3EFE6]/25">
-              <div
-                className="h-full rounded-full bg-[#F3EFE6]"
-                style={{ width: `${progress * 100}%` }}
-              />
+          {/* Тонкая полоса прогресса внизу с плавной перемоткой тапом и свайпом */}
+          {isTop && (
+            <div
+              ref={progressBarRef}
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={handleSeekPointerDown}
+              onPointerMove={handleSeekPointerMove}
+              onPointerUp={handleSeekPointerUp}
+              onPointerCancel={handleSeekPointerUp}
+              role="slider"
+              aria-label="Прогресс видео"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(progress * 100)}
+              className="absolute inset-x-0 bottom-0 z-20 cursor-pointer px-4 pb-3 pt-6"
+              style={{ touchAction: 'none' }}
+            >
+              <div className="h-[3px] w-full overflow-hidden rounded-full bg-[#F3EFE6]/25">
+                <div
+                  className="h-full rounded-full bg-[#F3EFE6]"
+                  style={{ width: `${progress * 100}%` }}
+                />
+              </div>
             </div>
-          </div>
+          )}
         </div>
       ) : (
         <img
@@ -278,14 +620,27 @@ function TopCard({
         />
       )}
 
+      {/* Деликатный световой блик при движении карточки */}
+      {isTop && !prefersReduced && (
+        <motion.div
+          aria-hidden="true"
+          style={{
+            opacity: sheenOpacity,
+            background:
+              'linear-gradient(125deg, rgba(243,239,230,0.45) 0%, rgba(243,239,230,0.06) 42%, transparent 70%)',
+          }}
+          className="pointer-events-none absolute inset-0"
+        />
+      )}
+
       {/* Ненавязчивая подсказка свайпа на первой карточке до первого свайпа */}
       <AnimatePresence>
-        {showSwipeHint && (
+        {isTop && showSwipeHint && (
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 6 }}
-            transition={{ duration: 0.35, ease: [0.32, 0.72, 0, 1] }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
             className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4"
           >
             <div className="liquid-glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-[12px] text-[#F3EFE6]/90">
@@ -307,11 +662,10 @@ function TopCard({
 function ChapterCompleteCard({
   chapterNumber,
   totalChapters,
-  nextChapterLabel,
-  nextChapterTitle,
-  isFinalChapter,
+  allArchiveViewed,
+  nextIncompleteChapter,
   continuationUnlocked,
-  onNextChapter,
+  onGoToChapter,
   onOpenContinuation,
   onRestartChapter,
 }) {
@@ -327,19 +681,19 @@ function ChapterCompleteCard({
       <OutlineHeart className="h-6 w-6 text-[#B85C5C]" />
 
       <p className="mt-4 text-[11px] uppercase tracking-[0.22em] text-[#8C877E]">
-        {isFinalChapter
+        {allArchiveViewed
           ? `Все ${totalChapters} глав просмотрены`
           : `Глава ${String(chapterNumber).padStart(2, '0')} просмотрена`}
       </p>
 
       <h4 className="mt-3 font-serif text-[26px] font-light italic leading-[1.24] text-[#F3EFE6]">
-        {isFinalChapter
+        {allArchiveViewed
           ? 'дальше — самое тёплое'
-          : nextChapterTitle || nextChapterLabel}
+          : nextIncompleteChapter?.title || nextIncompleteChapter?.tabLabel || 'продолжаем архив'}
       </h4>
 
       <div className="mt-7 flex w-full flex-col items-center gap-3">
-        {isFinalChapter ? (
+        {allArchiveViewed ? (
           <motion.button
             type="button"
             onClick={() => {
@@ -355,21 +709,21 @@ function ChapterCompleteCard({
             </span>
             <ArrowDown className="h-4 w-4 text-[#F3EFE6]" strokeWidth={1.7} />
           </motion.button>
-        ) : (
+        ) : nextIncompleteChapter ? (
           <motion.button
             type="button"
             onClick={() => {
               triggerMediumHaptic();
-              onNextChapter();
+              onGoToChapter(nextIncompleteChapter.idx);
             }}
             whileTap={{ scale: 0.96 }}
             transition={{ type: 'spring', bounce: 0, duration: 0.18 }}
             className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border border-[#B85C5C]/40 bg-[#B85C5C]/20 px-6 text-[14px] font-medium text-[#F3EFE6] shadow-[0_10px_28px_rgba(184,92,92,0.18)]"
           >
-            <span>Перейти к следующей главе</span>
-            <ArrowRight className="h-4 w-4 text-[#F3EFE6]" strokeWidth={1.7} />
+            <span>Перейти к главе · {nextIncompleteChapter.tabLabel}</span>
+            <ArrowRight className="h-4 w-4 shrink-0 text-[#F3EFE6]" strokeWidth={1.7} />
           </motion.button>
-        )}
+        ) : null}
 
         <motion.button
           type="button"
@@ -391,18 +745,20 @@ function ChapterCompleteCard({
 
 export default function PhotoStack({
   items,
+  preloadItems = [],
   chapterNumber,
   totalChapters,
   currentIndex,
   isFinished,
+  isCurrentChapterComplete,
+  allArchiveViewed,
+  nextIncompleteChapter,
+  continuationUnlocked,
   onChangeIndex,
   onSetFinished,
+  onMarkViewed,
   onOpenLightbox,
-  nextChapterLabel,
-  nextChapterTitle,
-  isFinalChapter,
-  continuationUnlocked,
-  onNextChapter,
+  onGoToChapter,
   onOpenContinuation,
   showSwipeHint,
   onFirstSwipe,
@@ -411,182 +767,213 @@ export default function PhotoStack({
   const safeIndex = Math.max(0, Math.min(total - 1, currentIndex));
   const currentItem = items[safeIndex];
 
-  // Отдельный контейнер подложки: 0.94 * 1.0638 = 1.000 — нулевой скачок при смене карточек!
-  const stackPull = useMotionValue(0);
-  const underScale = useTransform(stackPull, [0, 1], [1, 1.0638]);
-  const underY = useTransform(stackPull, [0, 1], [0, -14]);
+  const dragProgress = useMotionValue(0);
+  const isDraggingTopRef = useRef(false);
+  const initialMountRef = useRef(true);
+  const leaveSeqRef = useRef(0);
+  const leaveTimersRef = useRef(new Map());
 
-  const [exitCustom, setExitCustom] = useState({ dir: -1, vx: 0 });
+  const [leavingCards, setLeavingCards] = useState({});
+  const [returningId, setReturningId] = useState(null);
+  const [dragCancelTick, setDragCancelTick] = useState(0);
 
-  // Предзагрузка следующих 2 фото в память GPU, чтобы при быстром свайпе не было фризов
   useEffect(() => {
-    [safeIndex + 1, safeIndex + 2].forEach((idx) => {
-      const candidate = items[idx];
-      if (candidate && candidate.type === 'image') {
-        const img = new Image();
-        img.decoding = 'async';
-        img.src = candidate.src;
-      }
+    initialMountRef.current = false;
+    return () => {
+      leaveTimersRef.current.forEach((timerId) => clearTimeout(timerId));
+      leaveTimersRef.current.clear();
+    };
+  }, []);
+
+  // Асинхронная предзагрузка и декодирование следующих 3 фото + 2 фото следующей главы в память GPU
+  useEffect(() => {
+    const candidates = [
+      items[safeIndex + 1],
+      items[safeIndex + 2],
+      items[safeIndex + 3],
+      ...preloadItems,
+    ];
+    candidates.forEach((candidate) => {
+      if (!candidate) return;
+      const src = candidate.type === 'video' ? candidate.poster : candidate.src;
+      if (!src) return;
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = src;
+      img.decode?.().catch(() => {});
     });
-  }, [safeIndex, items]);
+  }, [safeIndex, items, preloadItems]);
 
-  const handleCommitSwipe = (flyDir, vx = 0) => {
-    setExitCustom({ dir: flyDir, vx });
-    audioManager.playSfx('swipe');
-    triggerLightHaptic();
-    onFirstSwipe?.();
-    stackPull.set(0);
+  const scheduleLeaveCleanup = useCallback((itemId) => {
+    const prevTimer = leaveTimersRef.current.get(itemId);
+    if (prevTimer) clearTimeout(prevTimer);
 
-    if (flyDir < 0) {
-      // Свайп влево — вперёд
+    const timerId = setTimeout(() => {
+      leaveTimersRef.current.delete(itemId);
+      setLeavingCards((prev) => {
+        if (!prev[itemId]) return prev;
+        const copy = { ...prev };
+        delete copy[itemId];
+        return copy;
+      });
+    }, 420);
+
+    leaveTimersRef.current.set(itemId, timerId);
+  }, []);
+
+  const clearLeavingFor = useCallback((itemId) => {
+    const prevTimer = leaveTimersRef.current.get(itemId);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+      leaveTimersRef.current.delete(itemId);
+    }
+    setLeavingCards((prev) => {
+      if (!prev[itemId]) return prev;
+      const copy = { ...prev };
+      delete copy[itemId];
+      return copy;
+    });
+  }, []);
+
+  const advanceCard = useCallback(
+    (itemId, flyDir, vx = 0, vy = 0) => {
+      onMarkViewed?.(itemId);
+      audioManager.playSfx('swipe');
+      triggerLightHaptic();
+      onFirstSwipe?.();
+
+      // Сбрасываем dragProgress только после снятия флага isDraggingTopRef — подложки НЕ прыгают!
+      isDraggingTopRef.current = false;
+      dragProgress.set(0);
+      setReturningId(null);
+
+      leaveSeqRef.current += 1;
+      const seq = leaveSeqRef.current;
+      setLeavingCards((prev) => ({
+        ...prev,
+        [itemId]: { dir: flyDir, vx, vy, seq },
+      }));
+      scheduleLeaveCleanup(itemId);
+
       if (safeIndex >= total - 1) {
         onSetFinished(true);
       } else {
         onChangeIndex(safeIndex + 1);
       }
-    } else {
-      // Свайп вправо — назад
-      if (safeIndex > 0) {
-        onChangeIndex(safeIndex - 1);
-      }
-    }
-  };
+    },
+    [
+      dragProgress,
+      onChangeIndex,
+      onFirstSwipe,
+      onMarkViewed,
+      onSetFinished,
+      safeIndex,
+      scheduleLeaveCleanup,
+      total,
+    ]
+  );
+
+  const handleCancelSwipe = useCallback(() => {
+    isDraggingTopRef.current = false;
+    dragProgress.set(0);
+    setDragCancelTick((t) => t + 1);
+  }, [dragProgress]);
 
   const handlePrevBtn = () => {
     audioManager.playSfx('swipe');
     triggerLightHaptic();
     onFirstSwipe?.();
-    stackPull.set(0);
+    isDraggingTopRef.current = false;
+    dragProgress.set(0);
+
     if (isFinished) {
+      const targetItem = items[total - 1];
+      if (targetItem) {
+        clearLeavingFor(targetItem.id);
+        setReturningId(targetItem.id);
+      }
       onSetFinished(false);
       onChangeIndex(total - 1);
       return;
     }
+
     if (safeIndex > 0) {
-      setExitCustom({ dir: 1, vx: 0 });
+      const targetItem = items[safeIndex - 1];
+      if (targetItem) {
+        clearLeavingFor(targetItem.id);
+        setReturningId(targetItem.id);
+      }
       onChangeIndex(safeIndex - 1);
     }
   };
 
   const handleNextBtn = () => {
-    audioManager.playSfx('swipe');
-    triggerLightHaptic();
-    onFirstSwipe?.();
-    stackPull.set(0);
-    if (isFinished) return;
-    setExitCustom({ dir: -1, vx: 0 });
-    if (safeIndex >= total - 1) {
-      onSetFinished(true);
-    } else {
-      onChangeIndex(safeIndex + 1);
-    }
+    if (isFinished || !currentItem) return;
+    advanceCard(currentItem.id, -1, -900, -40);
   };
 
   const handleRestartChapter = () => {
     audioManager.playSfx('swipe');
-    stackPull.set(0);
+    isDraggingTopRef.current = false;
+    dragProgress.set(0);
+    setReturningId(null);
+    leaveTimersRef.current.forEach((timerId) => clearTimeout(timerId));
+    leaveTimersRef.current.clear();
+    setLeavingCards({});
     onSetFinished(false);
     onChangeIndex(0);
   };
 
-  // Только 2 карточки в подложке + 1 верхняя = строго 3 карточки в DOM
-  const next1 = !isFinished && safeIndex + 1 < total ? items[safeIndex + 1] : null;
-  const next2 = !isFinished && safeIndex + 2 < total ? items[safeIndex + 2] : null;
+  // Единое окно постоянных карточек (depth 0, 1, 2 + улетающие) с неизменным key={item.id}
+  const visibleEntries = [];
+  items.forEach((item, idx) => {
+    const leavingInfo = leavingCards[item.id] || null;
+    const inActiveWindow = !isFinished && idx >= safeIndex && idx <= safeIndex + 2;
+    if (inActiveWindow || leavingInfo) {
+      visibleEntries.push({
+        item,
+        idx,
+        depth: inActiveWindow ? idx - safeIndex : 0,
+        leavingInfo,
+      });
+    }
+  });
 
   return (
     <div className="flex flex-col items-center">
       {/* Стопка карточек */}
       <div className="relative h-[430px] w-full max-w-[340px]">
-        {/* Подложка: математически точно дотягивается до scale=1, y=0 во время перетаскивания */}
-        {!isFinished && (next1 || next2) && (
-          <motion.div
-            style={{ scale: underScale, y: underY }}
-            className="pointer-events-none absolute inset-0 origin-center will-change-transform"
-            aria-hidden="true"
-          >
-            {next2 && (
-              <div
-                key={`u2-${next2.id}`}
-                style={{
-                  transform: 'translate3d(0, 28px, 0) scale(0.8836) rotate(2.1deg)',
-                  opacity: 0.45,
-                  zIndex: 10,
-                }}
-                className="absolute inset-0 overflow-hidden rounded-[24px] border border-[#F3EFE6]/8 bg-[#141416] shadow-[0_14px_34px_rgba(0,0,0,0.45)]"
-              >
-                {next2.type === 'video' ? (
-                  <img
-                    src={next2.poster}
-                    alt=""
-                    draggable="false"
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <img
-                    src={next2.src}
-                    alt=""
-                    draggable="false"
-                    decoding="async"
-                    className="h-full w-full object-cover"
-                  />
-                )}
-              </div>
-            )}
+        {visibleEntries.map(({ item, idx, depth, leavingInfo }) => (
+          <StackCard
+            key={item.id}
+            item={item}
+            depth={depth}
+            leavingInfo={leavingInfo}
+            enterFromBack={returningId === item.id && depth === 0 && !leavingInfo}
+            isInitialMount={initialMountRef.current}
+            dragProgress={dragProgress}
+            isDraggingTopRef={isDraggingTopRef}
+            dragCancelTick={dragCancelTick}
+            showSwipeHint={showSwipeHint && depth === 0 && !leavingInfo}
+            onCommitSwipe={advanceCard}
+            onCancelSwipe={handleCancelSwipe}
+            onOpenLightbox={() => onOpenLightbox(idx)}
+          />
+        ))}
 
-            {next1 && (
-              <div
-                key={`u1-${next1.id}`}
-                style={{
-                  transform: 'translate3d(0, 14px, 0) scale(0.94) rotate(-1.6deg)',
-                  opacity: 0.8,
-                  zIndex: 20,
-                }}
-                className="absolute inset-0 overflow-hidden rounded-[24px] border border-[#F3EFE6]/10 bg-[#141416] shadow-[0_18px_42px_rgba(0,0,0,0.52)]"
-              >
-                {next1.type === 'video' ? (
-                  <img
-                    src={next1.poster}
-                    alt=""
-                    draggable="false"
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <img
-                    src={next1.src}
-                    alt=""
-                    draggable="false"
-                    decoding="async"
-                    className="h-full w-full object-cover"
-                  />
-                )}
-              </div>
-            )}
-          </motion.div>
-        )}
-
-        {/* Верхняя активная карточка ИЛИ карточка завершения главы */}
-        <AnimatePresence initial={false} custom={exitCustom}>
-          {isFinished ? (
+        {/* Карточка завершения главы */}
+        <AnimatePresence>
+          {isFinished && (
             <ChapterCompleteCard
               key="chapter-complete-card"
               chapterNumber={chapterNumber}
               totalChapters={totalChapters}
-              nextChapterLabel={nextChapterLabel}
-              nextChapterTitle={nextChapterTitle}
-              isFinalChapter={isFinalChapter}
+              allArchiveViewed={allArchiveViewed}
+              nextIncompleteChapter={nextIncompleteChapter}
               continuationUnlocked={continuationUnlocked}
-              onNextChapter={onNextChapter}
+              onGoToChapter={onGoToChapter}
               onOpenContinuation={onOpenContinuation}
               onRestartChapter={handleRestartChapter}
-            />
-          ) : (
-            <TopCard
-              key={currentItem.id}
-              item={currentItem}
-              stackPull={stackPull}
-              showSwipeHint={showSwipeHint}
-              onCommitSwipe={handleCommitSwipe}
-              onOpenLightbox={() => onOpenLightbox(safeIndex)}
             />
           )}
         </AnimatePresence>
@@ -595,13 +982,13 @@ export default function PhotoStack({
       {/* Подпись: если текст есть — выделяем в красивой стеклянной плашке; если нет — НИЧЕГО не пишем */}
       <div className="mt-9 flex min-h-[24px] w-full max-w-[340px] items-center justify-center px-1 text-center">
         <AnimatePresence mode="wait">
-          {!isFinished && currentItem.caption ? (
+          {!isFinished && currentItem?.caption ? (
             <motion.div
               key={currentItem.id}
               initial={{ opacity: 0, y: 8, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -6, scale: 0.98 }}
-              transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
+              transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
               className="liquid-glass-accent inline-flex max-w-full items-center gap-2.5 rounded-2xl border-[#B85C5C]/30 px-4 py-2.5 shadow-[0_10px_26px_rgba(184,92,92,0.12)]"
             >
               <OutlineHeart className="h-3.5 w-3.5 shrink-0 text-[#B85C5C]" />
@@ -652,28 +1039,30 @@ export default function PhotoStack({
         </motion.button>
       </div>
 
-      {/* Кнопка быстрого перехода к следующей главе (внизу всегда доступна, кроме экрана завершения) */}
-      {!isFinished && nextChapterLabel && (
-        <motion.button
-          type="button"
-          onClick={() => {
-            triggerMediumHaptic();
-            onNextChapter();
-          }}
-          whileTap={{ scale: 0.97 }}
-          transition={{ type: 'spring', bounce: 0, duration: 0.18 }}
-          className={`${
-            safeIndex === total - 1
-              ? 'liquid-glass-accent text-[#F3EFE6]'
-              : 'liquid-glass text-[#F3EFE6]/90'
-          } mt-6 inline-flex min-h-[46px] items-center gap-2.5 rounded-full px-6 py-2.5 text-[14px] font-medium transition-colors`}
-        >
-          <span>Следующая глава</span>
-          <span className="text-[#8C877E]">·</span>
-          <span className="text-[#F3EFE6]/75">{nextChapterLabel}</span>
-          <ArrowRight className="h-4 w-4 text-[#B85C5C]" strokeWidth={1.7} />
-        </motion.button>
-      )}
+      {/* Быстрый переход к следующей непросмотренной главе показываем ТОЛЬКО если текущая глава уже полностью просмотрена */}
+      <AnimatePresence>
+        {!isFinished && isCurrentChapterComplete && nextIncompleteChapter && (
+          <motion.button
+            key={`quick-next-${nextIncompleteChapter.idx}`}
+            type="button"
+            initial={{ opacity: 0, y: 10, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 6, scale: 0.97 }}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            onClick={() => {
+              triggerMediumHaptic();
+              onGoToChapter(nextIncompleteChapter.idx);
+            }}
+            whileTap={{ scale: 0.97 }}
+            className="liquid-glass-accent mt-6 inline-flex min-h-[46px] items-center gap-2.5 rounded-full px-6 py-2.5 text-[14px] font-medium text-[#F3EFE6]"
+          >
+            <span>Следующая глава</span>
+            <span className="text-[#8C877E]">·</span>
+            <span className="text-[#F3EFE6]/80">{nextIncompleteChapter.tabLabel}</span>
+            <ArrowRight className="h-4 w-4 text-[#B85C5C]" strokeWidth={1.7} />
+          </motion.button>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
