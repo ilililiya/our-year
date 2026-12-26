@@ -214,7 +214,7 @@ export const CHAPTERS = [
     title: 'и под конец, твои смешные фотки, они мои самые любимые это просто невозможно, люблю и целую каждую',
     items: [
       { id: 'ch5-01', type: 'image', src: asset('media/ch5/01.webp'), caption: 'машка возмущена))' },
-      { id: 'ch5-02', type: 'image', src: asset('media/ch5/02.webp'), caption: '' },
+      { id: 'ch5-02', type: 'image', src: asset('media/ch5/02.webp'), caption: 'машка прелесть))' },
       { id: 'ch5-03', type: 'image', src: asset('media/ch5/03.webp'), caption: 'машка-машка))' },
       { id: 'ch5-04', type: 'image', src: asset('media/ch5/04.webp'), caption: 'машка обиделась))' },
       { id: 'ch5-05', type: 'image', src: asset('media/ch5/05.webp'), caption: '' },
