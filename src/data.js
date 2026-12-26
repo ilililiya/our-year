@@ -2,7 +2,14 @@
  * Единый файл с контентом сайта «Наш год».
  * Все локальные пути формируются через BASE_URL для корректного деплоя на GitHub Pages (/our-year/).
  */
-const asset = (relativePath) => `${import.meta.env.BASE_URL}${relativePath.replace(/^\/+/, '')}`;
+const asset = (relativePath) => {
+  const encoded = relativePath
+    .replace(/^\/+/, '')
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+  return `${import.meta.env.BASE_URL}${encoded}`;
+};
 
 // Основные настройки сайта, дат и аудио
 export const CONFIG = {
@@ -21,6 +28,11 @@ export const CONFIG = {
   // Основные медиа
   heroPhotoSrc: asset('photos/hero.png'),
   bgMusicSrc: asset('audio/mayot.mp3'),
+  bgMusicTracks: [
+    asset('audio/mayot.mp3'),
+    asset('audio/Pretty Scream feat. MAYOT - Ты.mp3'),
+  ],
+  bgMusicCrossfadeSec: 8.5,
   bgMusicTargetVolume: 0.85,
   bgMusicDuckedVolume: 0.018,
 
@@ -162,7 +174,7 @@ export const CHAPTERS = [
     items: [
       { id: 'ch3-01', type: 'image', src: asset('media/ch3/01.webp'), caption: '' },
       { id: 'ch3-02', type: 'image', src: asset('media/ch3/02.webp'), caption: '' },
-      { id: 'ch3-03', type: 'image', src: asset('media/ch3/03.webp'), caption: '' },
+      { id: 'ch3-03', type: 'image', src: asset('media/ch3/03.webp'), caption: 'ты тут барашкаааа))' },
       { id: 'ch3-04', type: 'image', src: asset('media/ch3/04.webp'), caption: '' },
       { id: 'ch3-05', type: 'image', src: asset('media/ch3/05.webp'), caption: '' },
       { id: 'ch3-06', type: 'image', src: asset('media/ch3/06.webp'), caption: '' },
@@ -283,16 +295,30 @@ export const LETTER = {
   ps: 'p.s. СЪЕМ😈',
 };
 
-// Голосовое сообщение сразу под письмом
+// Первое голосовое сообщение сразу под письмом
 export const VOICE_MESSAGE = {
   label: 'Нажми, чтобы услышать меня',
-  src: asset('audio/voice.m4a'),
-  fallbackSrc: asset('audio/voice.mp3'),
+  src: asset('audio/1.m4a'),
+  fallbackSrc: asset('audio/voice.m4a'),
   unavailableLabel: 'Голосовое скоро появится',
   defaultDurationSec: 40,
   bars: [
     0.83, 0.82, 0.86, 0.66, 0.8, 0.69, 0.73, 1.0, 0.91, 0.6, 0.61, 0.58, 0.57, 0.5,
     0.76, 0.85, 0.22, 0.89, 0.69, 0.59, 0.81, 0.8, 0.81, 0.6, 0.35, 0.59, 0.52, 0.2,
+  ],
+};
+
+// Второе голосовое сообщение в самом конце сайта («я тебя люблю»)
+export const FINAL_VOICE_MESSAGE = {
+  eyebrow: 'И самое главное — напоследок',
+  label: 'Включи на секунду ❤️',
+  src: asset('audio/2.m4a'),
+  fallbackSrc: '',
+  unavailableLabel: 'Голосовое скоро появится',
+  defaultDurationSec: 3,
+  bars: [
+    0.23, 0.22, 0.23, 0.2, 0.2, 0.22, 1.0, 0.79, 0.29, 0.27, 0.73, 0.53, 0.65, 0.39,
+    0.32, 0.29, 0.29, 0.3, 0.31, 0.29, 0.29, 0.3, 0.3, 0.29, 0.28, 0.28, 0.28, 0.27,
   ],
 };
 

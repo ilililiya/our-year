@@ -50,6 +50,7 @@ export default function App() {
   const [continuationUnlocked, setContinuationUnlocked] = useState(false);
   const [viewedIds, setViewedIds] = useState(() => new Set());
   const [lightboxState, setLightboxState] = useState({ items: [], index: null, trackViewed: false });
+  const [syncedArchivePos, setSyncedArchivePos] = useState(null);
   const [grainUrl, setGrainUrl] = useState('');
   const [eggState, setEggState] = useState({ visible: false, index: -1, seq: 0 });
   const continuationRef = useRef(null);
@@ -128,8 +129,16 @@ export default function App() {
   const handleChangeLightboxIndex = useCallback(
     (index) => {
       setLightboxState((prev) => {
-        if (prev.trackViewed && prev.items?.[index]?.id) {
-          markItemViewed(prev.items[index].id);
+        const nextItem = prev.items?.[index];
+        if (prev.trackViewed && nextItem?.id) {
+          markItemViewed(nextItem.id);
+          if (typeof nextItem.chapterIdx === 'number' && typeof nextItem.indexInChapter === 'number') {
+            setSyncedArchivePos({
+              chapterIdx: nextItem.chapterIdx,
+              cardIdx: nextItem.indexInChapter,
+              seq: Date.now() + Math.random(),
+            });
+          }
         }
         return { ...prev, index };
       });
@@ -173,6 +182,7 @@ export default function App() {
               <BentoStats />
               <ChaptersGallery
                 viewedIds={viewedIds}
+                syncedArchivePos={syncedArchivePos}
                 onMarkViewed={markItemViewed}
                 onOpenLightbox={handleOpenLightbox}
                 archiveCompleted={archiveCompleted}

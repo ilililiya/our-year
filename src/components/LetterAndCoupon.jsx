@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
 import { ArrowUp } from 'lucide-react';
-import { DYNAMIC_ISLAND, FOOTER, LETTER } from '../data.js';
+import { DYNAMIC_ISLAND, FINAL_VOICE_MESSAGE, FOOTER, LETTER, VOICE_MESSAGE } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
 import { useEasterEgg } from '../utils/easterEggContext.js';
 import { triggerLightHaptic } from '../utils/haptics.js';
@@ -99,8 +99,8 @@ export default function LetterAndCoupon() {
           <span className="text-[13px] tracking-[0.04em] text-[#8C877E]">{LETTER.ps}</span>
         </div>
 
-        {/* Компактная карточка голосового сообщения сразу под подписью письма */}
-        <VoiceMessagePlayer />
+        {/* Первое голосовое сообщение сразу под подписью письма */}
+        <VoiceMessagePlayer voice={VOICE_MESSAGE} variant="embedded" />
       </motion.article>
 
       {/* Секция «Открой, когда…» (4 iOS-шторки) */}
@@ -108,6 +108,9 @@ export default function LetterAndCoupon() {
 
       {/* Секретный скретч-купон */}
       <ScratchCoupon />
+
+      {/* Второе голосовое сообщение в самом конце сайта («я тебя люблю») */}
+      <VoiceMessagePlayer voice={FINAL_VOICE_MESSAGE} variant="standalone" />
 
       {/* Тёплая финальная подпись + кнопка «Наверх ↑» */}
       <footer className="mt-16 flex flex-col items-center text-center">

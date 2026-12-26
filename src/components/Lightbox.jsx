@@ -254,10 +254,23 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
             <X className="h-5 w-5" strokeWidth={1.6} />
           </motion.button>
 
-          {/* Счётчик */}
+          {/* Счётчик (с названием текущей главы при сквозном листании архива) */}
           {hasMultiple && (
-            <div className="tabular-nums liquid-glass-subtle absolute left-4 top-[max(1.4rem,env(safe-area-inset-top))] z-20 rounded-full px-3 py-1 text-[12px] tracking-[0.08em] text-[#F3EFE6]/80">
-              {String(index + 1).padStart(2, '0')} / {String(items.length).padStart(2, '0')}
+            <div className="tabular-nums liquid-glass-float absolute left-4 top-[max(1.2rem,env(safe-area-inset-top))] z-20 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] tracking-[0.06em] text-[#F3EFE6]/85">
+              {current.chapterTabLabel ? (
+                <>
+                  <span className="text-[#F3EFE6]/90">{current.chapterTabLabel}</span>
+                  <span className="text-[#8C877E]">·</span>
+                  <span>
+                    {String(current.indexInChapter + 1).padStart(2, '0')} /{' '}
+                    {String(current.chapterTotal).padStart(2, '0')}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {String(index + 1).padStart(2, '0')} / {String(items.length).padStart(2, '0')}
+                </>
+              )}
             </div>
           )}
 

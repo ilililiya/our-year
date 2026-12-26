@@ -12,25 +12,69 @@ const SFX_GAINS = {
 const TARGET_GAIN = CONFIG.bgMusicTargetVolume ?? 0.85;
 const DUCKED_GAIN = CONFIG.bgMusicDuckedVolume ?? 0.018;
 const SILENT_GAIN = 0.0001;
+const CROSSFADE_SEC = CONFIG.bgMusicCrossfadeSec ?? 8.5;
+
+// Предрассчитанные equal-power (cos/sin) кривые для идеально ровного кроссфейда без провала громкости
+const CURVE_POINTS = 128;
+const FADE_OUT_CURVE = new Float32Array(CURVE_POINTS);
+const FADE_IN_CURVE = new Float32Array(CURVE_POINTS);
+for (let i = 0; i < CURVE_POINTS; i += 1) {
+  const t = i / (CURVE_POINTS - 1);
+  FADE_OUT_CURVE[i] = Math.max(SILENT_GAIN, Math.cos(t * Math.PI * 0.5));
+  FADE_IN_CURVE[i] = Math.max(SILENT_GAIN, Math.sin(t * Math.PI * 0.5));
+}
 
 /**
- * Умный аудио-менеджер на чистом Web Audio API (AudioBufferSourceNode -> GainNode -> destination).
- * - На iOS Safari свойство HTMLAudioElement.volume read-only, а MediaElementAudioSourceNode
- *   нестабильно слушается GainNode и прерывается AVAudioSession при старте <video>.
- * - AudioBufferSourceNode гарантирует плавный экспоненциальный fade-in при запуске,
- *   мягкое приглушение до 0.06 под видео/кружочки и плавный возврат к 0.85 на iPhone.
+ * Автоматически находит реальный слышимый конец трека (отсекая тихий хвост MP3),
+ * чтобы две песни действительно плавно накладывались друг на друга.
+ */
+function computeEffectiveEnd(buffer) {
+  if (!buffer || !buffer.duration) return 0;
+  try {
+    const ch = buffer.getChannelData(0);
+    const step = 256;
+    let lastAudibleSample = ch.length - 1;
+    for (let i = ch.length - 1; i >= 0; i -= step) {
+      if (Math.abs(ch[i]) > 0.012) {
+        lastAudibleSample = i;
+        break;
+      }
+    }
+    const audibleSec = lastAudibleSample / buffer.sampleRate + 0.25;
+    const minEnd = Math.max(Math.min(buffer.duration, 10), buffer.duration - 10);
+    return Math.max(minEnd, Math.min(buffer.duration, audibleSec));
+  } catch {
+    return buffer.duration;
+  }
+}
+
+/**
+ * Умный аудио-менеджер на чистом Web Audio API:
+ * [Track Deck Source -> deckGain (equal-power crossfade)] -> [musicGain (мастер + ducking)] -> destination.
+ * - Гарантирует плавный старт, 8.5-секундный DJ-кроссфейд между 1-й и 2-й песней (и по кругу),
+ *   моментальное приглушение до 0.018 под видео и голосовые и взаимную паузу всех медиа.
  */
 class AudioManager {
   constructor() {
     this.ctx = null;
     this.musicGain = null;
-    this.musicSource = null;
-    this.musicBuffer = null;
-    this.musicRawPromise = null;
-    this.musicDecodePromise = null;
+
+    this.tracks =
+      Array.isArray(CONFIG.bgMusicTracks) && CONFIG.bgMusicTracks.length > 0
+        ? CONFIG.bgMusicTracks
+        : [CONFIG.bgMusicSrc];
+    this.trackBuffers = new Array(this.tracks.length).fill(null);
+    this.trackEffectiveEnds = new Array(this.tracks.length).fill(0);
+    this.trackRawPromises = new Array(this.tracks.length).fill(null);
+    this.trackDecodePromises = new Array(this.tracks.length).fill(null);
+
+    this.activeDeck = null; // { trackIdx, source, deckGain, startedAt, effectiveEnd, crossfadeScheduled }
+    this.fadingDecks = new Set();
+    this.crossfadeInterval = null;
+    this.nextTrackWarmupTimer = null;
 
     this.isMusicRunning = false;
-    this.musicStartedAt = 0;
+    this.currentTrackIdx = 0;
     this.musicOffset = 0;
 
     this.sfxBuffers = {};
@@ -79,21 +123,29 @@ class AudioManager {
     }
   }
 
-  /**
-   * Загружаем mp3 как ArrayBuffer ещё на экране ПИН-кода.
-   */
-  prefetchMusic() {
-    if (this.musicRawPromise) return this.musicRawPromise;
-    this.musicRawPromise = fetch(CONFIG.bgMusicSrc)
+  prefetchTrack(trackIdx = 0) {
+    const url = this.tracks[trackIdx];
+    if (!url) return Promise.resolve(null);
+    if (this.trackRawPromises[trackIdx]) return this.trackRawPromises[trackIdx];
+
+    this.trackRawPromises[trackIdx] = fetch(url)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.arrayBuffer();
       })
       .catch(() => {
-        this.musicRawPromise = null;
+        this.trackRawPromises[trackIdx] = null;
         return null;
       });
-    return this.musicRawPromise;
+
+    return this.trackRawPromises[trackIdx];
+  }
+
+  /**
+   * Загружаем первый mp3 как ArrayBuffer ещё на экране ПИН-кода.
+   */
+  prefetchMusic() {
+    return this.prefetchTrack(0);
   }
 
   ensureContext() {
@@ -168,24 +220,25 @@ class AudioManager {
     }
   }
 
-  ensureMusicDecoded() {
-    if (this.musicBuffer) return Promise.resolve(this.musicBuffer);
-    if (this.musicDecodePromise) return this.musicDecodePromise;
+  ensureTrackDecoded(trackIdx = 0) {
+    if (this.trackBuffers[trackIdx]) return Promise.resolve(this.trackBuffers[trackIdx]);
+    if (this.trackDecodePromises[trackIdx]) return this.trackDecodePromises[trackIdx];
 
     const ctx = this.ensureContext();
     if (!ctx) return Promise.resolve(null);
 
-    this.musicDecodePromise = this.prefetchMusic()
+    this.trackDecodePromises[trackIdx] = this.prefetchTrack(trackIdx)
       .then((raw) => {
         if (!raw) return null;
         const copy = raw.slice(0);
         return new Promise((resolve) => {
           const done = (decoded) => {
-            this.musicBuffer = decoded;
+            this.trackBuffers[trackIdx] = decoded;
+            this.trackEffectiveEnds[trackIdx] = computeEffectiveEnd(decoded);
             resolve(decoded);
           };
           const fail = () => {
-            this.musicDecodePromise = null;
+            this.trackDecodePromises[trackIdx] = null;
             resolve(null);
           };
           const maybePromise = ctx.decodeAudioData(copy, done, fail);
@@ -195,11 +248,27 @@ class AudioManager {
         });
       })
       .catch(() => {
-        this.musicDecodePromise = null;
+        this.trackDecodePromises[trackIdx] = null;
         return null;
       });
 
-    return this.musicDecodePromise;
+    return this.trackDecodePromises[trackIdx];
+  }
+
+  ensureMusicDecoded() {
+    return this.ensureTrackDecoded(this.currentTrackIdx);
+  }
+
+  scheduleNextTrackWarmup(currentIdx) {
+    if (this.tracks.length < 2) return;
+    const nextIdx = (currentIdx + 1) % this.tracks.length;
+    if (this.trackBuffers[nextIdx] || this.trackDecodePromises[nextIdx]) return;
+
+    if (this.nextTrackWarmupTimer) clearTimeout(this.nextTrackWarmupTimer);
+    this.nextTrackWarmupTimer = setTimeout(() => {
+      this.nextTrackWarmupTimer = null;
+      this.ensureTrackDecoded(nextIdx);
+    }, 2000);
   }
 
   preloadSfx() {
@@ -220,20 +289,14 @@ class AudioManager {
     });
   }
 
-  /**
-   * Заранее разблокирует AudioContext и запускает декодирование mp3 на первых цифрах ПИН-кода.
-   */
   primeOnUserGesture() {
     const ctx = this.ensureContext();
     if (!ctx) return;
     this.unlockContextWithSilentBuffer(ctx);
     this.preloadSfx();
-    this.ensureMusicDecoded();
+    this.ensureTrackDecoded(0);
   }
 
-  /**
-   * Экспоненциальное изменение громкости (логарифмически ровное для слуха, без скачка в начале).
-   */
   rampMusicGain(targetGain, durationSec, startFrom = null) {
     if (!this.ctx || !this.musicGain) return;
     if (this.stopTimer) {
@@ -254,37 +317,171 @@ class AudioManager {
     gainParam.exponentialRampToValueAtTime(safeTarget, now + Math.max(0.05, durationSec));
   }
 
+  stopDeck(deck) {
+    if (!deck) return;
+    try {
+      deck.source.onended = null;
+      deck.source.stop();
+    } catch {
+      // Уже остановлен
+    }
+    try {
+      deck.source.disconnect();
+      deck.deckGain.disconnect();
+    } catch {
+      // Уже отключён
+    }
+  }
+
+  clearCrossfadeMonitor() {
+    if (this.crossfadeInterval) {
+      clearInterval(this.crossfadeInterval);
+      this.crossfadeInterval = null;
+    }
+  }
+
+  armCrossfadeMonitor() {
+    this.clearCrossfadeMonitor();
+    this.crossfadeInterval = setInterval(() => {
+      this.checkCrossfade();
+    }, 450);
+  }
+
+  /**
+   * Монитор кроссфейда, синхронизированный строго по AudioContext.currentTime
+   * (не сбивается, даже если вкладку сворачивали на несколько минут).
+   */
+  checkCrossfade() {
+    if (!this.isMusicRunning || this.userMuted || !this.ctx || !this.activeDeck) return;
+    if (this.ctx.state !== 'running') return;
+
+    const deck = this.activeDeck;
+    if (deck.crossfadeScheduled) return;
+
+    const now = this.ctx.currentTime;
+    const elapsed = now - deck.startedAt;
+    const remaining = deck.effectiveEnd - elapsed;
+
+    // За 25 секунд до перехода убедимся, что следующий трек точно декодирован
+    const nextIdx = (deck.trackIdx + 1) % this.tracks.length;
+    if (remaining <= CROSSFADE_SEC + 20 && !this.trackBuffers[nextIdx]) {
+      this.ensureTrackDecoded(nextIdx);
+    }
+
+    if (remaining > CROSSFADE_SEC + 0.85) return;
+
+    const targetIdx = this.trackBuffers[nextIdx] ? nextIdx : deck.trackIdx;
+    const nextBuffer = this.trackBuffers[targetIdx];
+    if (!nextBuffer) return;
+
+    deck.crossfadeScheduled = true;
+
+    const fadeEndTime = deck.startedAt + deck.effectiveEnd;
+    const xfadeStart = Math.max(now + 0.05, fadeEndTime - CROSSFADE_SEC);
+    const xfadeDur = Math.max(2.0, Math.min(CROSSFADE_SEC, fadeEndTime - xfadeStart));
+
+    try {
+      // Плавное затухание текущей песни по equal-power косинусной кривой
+      deck.deckGain.gain.cancelScheduledValues(xfadeStart);
+      deck.deckGain.gain.setValueAtTime(1, xfadeStart);
+      deck.deckGain.gain.setValueCurveAtTime(FADE_OUT_CURVE, xfadeStart, xfadeDur);
+      deck.source.stop(xfadeStart + xfadeDur + 0.15);
+
+      const outgoingDeck = deck;
+      this.fadingDecks.add(outgoingDeck);
+      outgoingDeck.source.onended = () => {
+        this.fadingDecks.delete(outgoingDeck);
+        this.stopDeck(outgoingDeck);
+      };
+
+      // Плавный заход следующей песни внахлёст по equal-power синусной кривой
+      const nextSource = this.ctx.createBufferSource();
+      nextSource.buffer = nextBuffer;
+      nextSource.loop = false;
+
+      const nextDeckGain = this.ctx.createGain();
+      nextDeckGain.gain.setValueAtTime(SILENT_GAIN, now);
+      nextDeckGain.gain.setValueAtTime(SILENT_GAIN, xfadeStart);
+      nextDeckGain.gain.setValueCurveAtTime(FADE_IN_CURVE, xfadeStart, xfadeDur);
+
+      nextSource.connect(nextDeckGain);
+      nextDeckGain.connect(this.musicGain);
+      nextSource.start(xfadeStart, 0);
+
+      const nextEffectiveEnd =
+        this.trackEffectiveEnds[targetIdx] || computeEffectiveEnd(nextBuffer);
+
+      this.activeDeck = {
+        trackIdx: targetIdx,
+        source: nextSource,
+        deckGain: nextDeckGain,
+        startedAt: xfadeStart,
+        effectiveEnd: nextEffectiveEnd,
+        crossfadeScheduled: false,
+      };
+      this.currentTrackIdx = targetIdx;
+      this.musicOffset = 0;
+
+      // Заранее прогреваем следующий трек по кругу
+      this.scheduleNextTrackWarmup(targetIdx);
+    } catch {
+      deck.crossfadeScheduled = false;
+    }
+  }
+
   startBufferPlayback(targetGain, fadeDurationSec) {
-    if (!this.ctx || !this.musicGain || !this.musicBuffer) return;
+    if (!this.ctx || !this.musicGain) return;
     if (this.userMuted) return;
+
+    const buffer = this.trackBuffers[this.currentTrackIdx] || this.trackBuffers[0];
+    if (!buffer) return;
+
+    const trackIdx = this.trackBuffers[this.currentTrackIdx] ? this.currentTrackIdx : 0;
 
     if (this.stopTimer) {
       clearTimeout(this.stopTimer);
       this.stopTimer = null;
     }
 
-    if (this.isMusicRunning && this.musicSource) {
+    if (this.isMusicRunning && this.activeDeck) {
       this.rampMusicGain(targetGain, fadeDurationSec);
       return;
     }
 
     try {
       const source = this.ctx.createBufferSource();
-      source.buffer = this.musicBuffer;
-      source.loop = true;
-      source.connect(this.musicGain);
+      source.buffer = buffer;
+      source.loop = false;
 
-      const offset = this.musicOffset % this.musicBuffer.duration;
+      const deckGain = this.ctx.createGain();
       const now = this.ctx.currentTime;
+      deckGain.gain.setValueAtTime(1, now);
+
+      source.connect(deckGain);
+      deckGain.connect(this.musicGain);
+
+      const effectiveEnd = this.trackEffectiveEnds[trackIdx] || computeEffectiveEnd(buffer);
+      const maxOffset = Math.max(0, effectiveEnd - 1);
+      const safeOffset = this.musicOffset >= maxOffset ? 0 : Math.max(0, this.musicOffset);
+
       this.musicGain.gain.cancelScheduledValues(now);
       this.musicGain.gain.setValueAtTime(SILENT_GAIN, now);
-      source.start(now, offset);
+      source.start(now, safeOffset);
 
-      this.musicSource = source;
-      this.musicStartedAt = now - offset;
+      this.activeDeck = {
+        trackIdx,
+        source,
+        deckGain,
+        startedAt: now - safeOffset,
+        effectiveEnd,
+        crossfadeScheduled: false,
+      };
+      this.currentTrackIdx = trackIdx;
       this.isMusicRunning = true;
 
       this.rampMusicGain(targetGain, fadeDurationSec, SILENT_GAIN);
+      this.armCrossfadeMonitor();
+      this.scheduleNextTrackWarmup(trackIdx);
       this.emit();
     } catch {
       // Безопасно игнорируем
@@ -292,24 +489,25 @@ class AudioManager {
   }
 
   stopBufferPlayback(fadeOutSec = 0.32) {
-    if (!this.ctx || !this.musicGain || !this.isMusicRunning || !this.musicSource) return;
+    if (!this.ctx || !this.musicGain || !this.isMusicRunning || !this.activeDeck) return;
 
-    const sourceToStop = this.musicSource;
-    const duration = this.musicBuffer ? this.musicBuffer.duration : 1;
-    this.musicOffset = (this.ctx.currentTime - this.musicStartedAt) % duration;
-    if (this.musicOffset < 0) this.musicOffset = 0;
+    const deckToStop = this.activeDeck;
+    const fadingToStop = Array.from(this.fadingDecks);
+    this.fadingDecks.clear();
 
+    const elapsed = this.ctx.currentTime - deckToStop.startedAt;
+    this.currentTrackIdx = deckToStop.trackIdx;
+    this.musicOffset =
+      elapsed > 0 && elapsed < deckToStop.effectiveEnd - 0.5 ? elapsed : 0;
+
+    this.clearCrossfadeMonitor();
     this.rampMusicGain(SILENT_GAIN, fadeOutSec);
     this.isMusicRunning = false;
-    this.musicSource = null;
+    this.activeDeck = null;
 
     this.stopTimer = setTimeout(() => {
-      try {
-        sourceToStop.stop();
-        sourceToStop.disconnect();
-      } catch {
-        // Уже остановлен
-      }
+      this.stopDeck(deckToStop);
+      fadingToStop.forEach((d) => this.stopDeck(d));
       this.stopTimer = null;
     }, Math.ceil(fadeOutSec * 1000) + 40);
 
@@ -335,14 +533,14 @@ class AudioManager {
       this.startBufferPlayback(destGain, 2.8);
     };
 
-    if (this.musicBuffer) {
+    if (this.trackBuffers[this.currentTrackIdx]) {
       if (ctx.state !== 'running') {
         ctx.resume().then(launch).catch(launch);
       } else {
         launch();
       }
     } else {
-      this.ensureMusicDecoded().then(() => {
+      this.ensureTrackDecoded(this.currentTrackIdx).then(() => {
         if (ctx.state !== 'running') {
           ctx.resume().then(launch).catch(launch);
         } else {
@@ -361,10 +559,10 @@ class AudioManager {
     if (this.userMuted) {
       this.userMuted = false;
       const destGain = this.hasActiveMedia() ? DUCKED_GAIN : TARGET_GAIN;
-      if (this.musicBuffer) {
+      if (this.trackBuffers[this.currentTrackIdx]) {
         this.startBufferPlayback(destGain, 0.85);
       } else {
-        this.ensureMusicDecoded().then(() => {
+        this.ensureTrackDecoded(this.currentTrackIdx).then(() => {
           if (!this.userMuted) this.startBufferPlayback(destGain, 0.85);
         });
       }
@@ -375,10 +573,6 @@ class AudioManager {
     this.emit();
   }
 
-  /**
-   * Идемпотентное быстрое и плавное приглушение фонового трека до 0.018 за 0.38 сек,
-   * чтобы голос в видео и кружочках был идеально слышен.
-   */
   onVideoPlay(videoEl) {
     if (this.activeVideos.has(videoEl)) return;
 
@@ -398,15 +592,12 @@ class AudioManager {
       }
       if (this.isMusicRunning) {
         this.rampMusicGain(DUCKED_GAIN, 0.38);
-      } else if (this.musicBuffer) {
+      } else if (this.trackBuffers[this.currentTrackIdx]) {
         this.startBufferPlayback(DUCKED_GAIN, 0.38);
       }
     }
   }
 
-  /**
-   * Плавное возвращение громкости к 0.85 за 1.05 сек после паузы или завершения видео.
-   */
   onVideoStop(videoEl) {
     if (!this.activeVideos.has(videoEl)) return;
     this.activeVideos.delete(videoEl);
@@ -418,19 +609,24 @@ class AudioManager {
     }
     if (this.isMusicRunning) {
       this.rampMusicGain(TARGET_GAIN, 1.05);
-    } else if (this.musicBuffer) {
+    } else if (this.trackBuffers[this.currentTrackIdx]) {
       this.startBufferPlayback(TARGET_GAIN, 1.05);
     }
     this.emit();
   }
 
   /**
-   * Плавное приглушение фонового трека до 0.018 за 0.4 сек при запуске голосового
-   * и автоматическая пауза любого играющего видео/кружочка.
+   * Плавное приглушение фонового трека до 0.018 за 0.4 сек при запуске любого голосового
+   * и автоматическая пауза другого голосового или видео/кружочка.
    */
   onVoicePlay(audioEl) {
-    const alreadyActive = this.activeVoice === audioEl;
+    const prevVoice = this.activeVoice;
+    const alreadyActive = prevVoice === audioEl;
     this.activeVoice = audioEl;
+
+    if (prevVoice && prevVoice !== audioEl && !prevVoice.paused) {
+      prevVoice.pause();
+    }
 
     this.activeVideos.forEach((vid) => {
       if (vid && !vid.paused) {
@@ -446,15 +642,12 @@ class AudioManager {
       }
       if (this.isMusicRunning) {
         this.rampMusicGain(DUCKED_GAIN, 0.4);
-      } else if (this.musicBuffer) {
+      } else if (this.trackBuffers[this.currentTrackIdx]) {
         this.startBufferPlayback(DUCKED_GAIN, 0.4);
       }
     }
   }
 
-  /**
-   * Плавное возвращение фонового трека к 0.85 за 1.0 сек после паузы или окончания голосового.
-   */
   onVoiceStop(audioEl) {
     if (this.activeVoice !== audioEl) return;
     this.activeVoice = null;
@@ -466,7 +659,7 @@ class AudioManager {
     }
     if (this.isMusicRunning) {
       this.rampMusicGain(TARGET_GAIN, 1.0);
-    } else if (this.musicBuffer) {
+    } else if (this.trackBuffers[this.currentTrackIdx]) {
       this.startBufferPlayback(TARGET_GAIN, 1.0);
     }
     this.emit();
@@ -501,10 +694,6 @@ class AudioManager {
     this.playFallbackTone(ctx, name, volume);
   }
 
-  /**
-   * Мягкий психоакустический саб-импульс (14–20мс, 64->34 Гц) — физический тактильный отклик
-   * даже в браузерах/WebView, где системный Vibration API ограничен.
-   */
   playTactilePulse(kind = 'light') {
     if (this.userMuted || !this.ctx || this.ctx.state !== 'running') return;
     try {

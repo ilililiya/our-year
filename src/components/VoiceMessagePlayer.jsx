@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Pause, Play } from 'lucide-react';
 import { VOICE_MESSAGE } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
 import { triggerLightHaptic } from '../utils/haptics.js';
+import { OutlineHeart } from './Accents.jsx';
 import HapticButton from './HapticButton.jsx';
 
 function formatTime(sec) {
@@ -14,7 +15,7 @@ function formatTime(sec) {
   return `${mins}:${String(rem).padStart(2, '0')}`;
 }
 
-export default function VoiceMessagePlayer() {
+export default function VoiceMessagePlayer({ voice = VOICE_MESSAGE, variant = 'embedded' }) {
   const prefersReduced = useReducedMotion();
   const audioRef = useRef(null);
   const waveRef = useRef(null);
@@ -22,14 +23,21 @@ export default function VoiceMessagePlayer() {
   const isScrubbingRef = useRef(false);
   const lastShownSecRef = useRef(0);
 
-  const [src, setSrc] = useState(VOICE_MESSAGE.src);
+  const [src, setSrc] = useState(voice.src);
   const [triedFallback, setTriedFallback] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [duration, setDuration] = useState(VOICE_MESSAGE.defaultDurationSec || 0);
+  const [duration, setDuration] = useState(voice.defaultDurationSec || 0);
   const [shownSec, setShownSec] = useState(0);
 
-  const bars = VOICE_MESSAGE.bars;
+  const bars = voice.bars;
+
+  useEffect(() => {
+    setSrc(voice.src);
+    setTriedFallback(false);
+    setUnavailable(false);
+    setDuration(voice.defaultDurationSec || 0);
+  }, [voice.src, voice.defaultDurationSec]);
 
   const paintWaveProgress = useCallback(
     (ratio) => {
@@ -60,7 +68,7 @@ export default function VoiceMessagePlayer() {
     };
   }, []);
 
-  // 120 FPS заполнение 28 столбиков напрямую в DOM (React обновляется только раз в секунду!)
+  // 120 FPS заполнение 28 столбиков напрямую в DOM (React обновляется только раз в секунду)
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = null;
@@ -84,9 +92,9 @@ export default function VoiceMessagePlayer() {
 
   const handleAudioError = useCallback(() => {
     const el = audioRef.current;
-    if (!triedFallback && VOICE_MESSAGE.fallbackSrc && src !== VOICE_MESSAGE.fallbackSrc) {
+    if (!triedFallback && voice.fallbackSrc && src !== voice.fallbackSrc) {
       setTriedFallback(true);
-      setSrc(VOICE_MESSAGE.fallbackSrc);
+      setSrc(voice.fallbackSrc);
       return;
     }
     setUnavailable(true);
@@ -94,7 +102,7 @@ export default function VoiceMessagePlayer() {
     if (el) {
       audioManager.onVoiceStop(el);
     }
-  }, [src, triedFallback]);
+  }, [src, triedFallback, voice.fallbackSrc]);
 
   const togglePlay = () => {
     const el = audioRef.current;
@@ -194,8 +202,15 @@ export default function VoiceMessagePlayer() {
 
   const displayTime = isPlaying || shownSec > 0 ? formatTime(shownSec) : formatTime(duration);
 
-  return (
-    <div className="relative z-10 mt-6 border-t border-[#F3EFE6]/10 pt-5">
+  const innerContent = (
+    <>
+      {variant === 'standalone' && voice.eyebrow ? (
+        <div className="mb-1.5 flex items-center gap-2">
+          <p className="text-[11px] uppercase tracking-[0.2em] text-[#B85C5C]">{voice.eyebrow}</p>
+          <OutlineHeart className="h-3 w-3 text-[#B85C5C]/80" />
+        </div>
+      ) : null}
+
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span
@@ -204,8 +219,8 @@ export default function VoiceMessagePlayer() {
               isPlaying && !prefersReduced ? 'animate-pulse opacity-100' : 'opacity-70'
             }`}
           />
-          <p className="text-[11.5px] tracking-[0.06em] text-[#8C877E]">
-            {unavailable ? VOICE_MESSAGE.unavailableLabel : VOICE_MESSAGE.label}
+          <p className="text-[12px] tracking-[0.04em] text-[#8C877E]">
+            {unavailable ? voice.unavailableLabel : voice.label}
           </p>
         </div>
       </div>
@@ -243,7 +258,6 @@ export default function VoiceMessagePlayer() {
 
       {/* Компактный стеклянный плеер в стиле iOS / Telegram voice note */}
       <div className="mt-2.5 flex items-center gap-3 rounded-[20px] border border-[#F3EFE6]/12 bg-[#0B0B0C]/45 px-3 py-2.5 shadow-[inset_0_1px_0_rgba(243,239,230,0.07)]">
-        {/* Круглая кнопка Play / Pause (44x44px HIG touch target) */}
         <HapticButton
           haptic="medium"
           onClick={togglePlay}
@@ -252,7 +266,7 @@ export default function VoiceMessagePlayer() {
           transition={{ type: 'spring', bounce: 0, duration: 0.18 }}
           aria-label={
             unavailable
-              ? VOICE_MESSAGE.unavailableLabel
+              ? voice.unavailableLabel
               : isPlaying
                 ? 'Поставить голосовое на паузу'
                 : 'Включить голосовое сообщение'
@@ -294,7 +308,6 @@ export default function VoiceMessagePlayer() {
         >
           {bars.map((amp, idx) => {
             const heightPct = Math.round(18 + amp * 82);
-
             return (
               <span
                 key={idx}
@@ -321,6 +334,22 @@ export default function VoiceMessagePlayer() {
           {unavailable ? '—:—' : displayTime}
         </span>
       </div>
-    </div>
+    </>
   );
+
+  if (variant === 'standalone') {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 18 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.35 }}
+        transition={{ duration: 0.72, ease: [0.22, 1, 0.36, 1] }}
+        className="liquid-glass-accent mt-12 rounded-[26px] px-5 py-5"
+      >
+        {innerContent}
+      </motion.div>
+    );
+  }
+
+  return <div className="relative z-10 mt-6 border-t border-[#F3EFE6]/10 pt-5">{innerContent}</div>;
 }

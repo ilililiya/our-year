@@ -10,11 +10,31 @@ import PhotoStack from './PhotoStack.jsx';
 
 const ALL_ITEMS_COUNT = CHAPTERS.reduce((sum, ch) => sum + ch.items.length, 0);
 
+// Единый сквозной список всех 59 кадров архива для бесшовного листания глав в полноэкранном Lightbox
+const ALL_ARCHIVE_ITEMS = [];
+const ARCHIVE_GLOBAL_INDEX = new Map();
+CHAPTERS.forEach((ch, chapterIdx) => {
+  ch.items.forEach((item, indexInChapter) => {
+    ARCHIVE_GLOBAL_INDEX.set(item.id, ALL_ARCHIVE_ITEMS.length);
+    ALL_ARCHIVE_ITEMS.push({
+      ...item,
+      chapterIdx,
+      chapterTabLabel: ch.tabLabel,
+      indexInChapter,
+      chapterTotal: ch.items.length,
+    });
+  });
+});
+
 function ChapterGridView({
   chapter,
   viewedIds,
   onMarkViewed,
-  onOpenLightbox,
+  onOpenArchiveLightbox,
+  onSwipeNextChapter,
+  onStepPrevChapter,
+  canGoPrevChapter,
+  nextSwipeChapter,
   allArchiveViewed,
   nextIncompleteChapter,
   continuationUnlocked,
@@ -22,6 +42,7 @@ function ChapterGridView({
   onOpenContinuation,
 }) {
   const tileRefs = useRef(new Map());
+  const swipeStartRef = useRef(null);
 
   // Один общий IntersectionObserver автоматически отмечает кадры просмотренными при прокрутке сетки
   useEffect(() => {
@@ -46,9 +67,38 @@ function ChapterGridView({
     return () => observer.disconnect();
   }, [chapter.id, onMarkViewed]);
 
+  const handleGridPointerDown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    swipeStartRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handleGridPointerUp = (e) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (Math.abs(dx) > 72 && Math.abs(dx) > Math.abs(dy) * 1.65) {
+      if (dx < 0 && nextSwipeChapter) {
+        triggerMediumHaptic();
+        audioManager.playSfx('swipe');
+        onSwipeNextChapter?.();
+      } else if (dx > 0 && canGoPrevChapter) {
+        triggerLightHaptic();
+        audioManager.playSfx('swipe');
+        onStepPrevChapter?.();
+      }
+    }
+  };
+
   return (
     <motion.div
       key={`grid-${chapter.id}`}
+      onPointerDown={handleGridPointerDown}
+      onPointerUp={handleGridPointerUp}
+      onPointerCancel={() => {
+        swipeStartRef.current = null;
+      }}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -8 }}
@@ -72,7 +122,7 @@ function ChapterGridView({
               onClick={() => {
                 audioManager.playSfx('tap');
                 onMarkViewed?.(item.id);
-                onOpenLightbox(chapter.items, idx, true);
+                onOpenArchiveLightbox(item.id);
               }}
               whileTap={{ scale: 0.96 }}
               transition={{ type: 'spring', stiffness: 520, damping: 32 }}
@@ -159,6 +209,7 @@ function ChapterGridView({
 
 export default function ChaptersGallery({
   viewedIds,
+  syncedArchivePos,
   onMarkViewed,
   onOpenLightbox,
   archiveCompleted,
@@ -176,6 +227,35 @@ export default function ChaptersGallery({
   const lockShakeControls = useAnimationControls();
 
   const isStageInView = useInView(stageRef, { once: true, amount: 0.15 });
+
+  // Синхронизируем выбранную главу и индекс карточки, когда пользователь листает главы внутри Lightbox
+  useEffect(() => {
+    if (!syncedArchivePos) return;
+    const { chapterIdx, cardIdx } = syncedArchivePos;
+    setActiveChapterIdx(chapterIdx);
+    setCardIndices((prev) => {
+      if (prev[chapterIdx] === cardIdx) return prev;
+      const copy = [...prev];
+      copy[chapterIdx] = cardIdx;
+      return copy;
+    });
+    setFinishedMap((prev) => {
+      if (!prev[chapterIdx]) return prev;
+      const copy = [...prev];
+      copy[chapterIdx] = false;
+      return copy;
+    });
+  }, [syncedArchivePos]);
+
+  const handleOpenArchiveLightbox = useCallback(
+    (itemId) => {
+      const globalIdx = ARCHIVE_GLOBAL_INDEX.get(itemId);
+      if (typeof globalIdx === 'number') {
+        onOpenLightbox(ALL_ARCHIVE_ITEMS, globalIdx, true);
+      }
+    },
+    [onOpenLightbox]
+  );
 
   const activeChapter = CHAPTERS[activeChapterIdx];
   const currentCardIdx = cardIndices[activeChapterIdx] || 0;
@@ -258,8 +338,17 @@ export default function ChaptersGallery({
         items: CHAPTERS[nextIncompleteChapter.idx].items,
       };
     }
+    if (continuationUnlocked) {
+      const firstStat = chapterStats[0];
+      return {
+        idx: firstStat.idx,
+        tabLabel: firstStat.tabLabel,
+        startIdx: 0,
+        items: CHAPTERS[0].items,
+      };
+    }
     return null;
-  }, [activeChapterIdx, chapterStats, nextIncompleteChapter]);
+  }, [activeChapterIdx, chapterStats, continuationUnlocked, nextIncompleteChapter]);
 
   // Первые 2 кадра следующей главы сразу лежат под последней карточкой для 120 FPS перехода
   const nextChapterPreviewItems = useMemo(() => {
@@ -342,9 +431,13 @@ export default function ChaptersGallery({
     [activeChapterIdx]
   );
 
-  // Бесшовный переход свайпом с последней фотографии на следующую главу
+  // Бесшовный переход свайпом с последней фотографии на следующую главу (или сразу к продолжению после 5-й главы)
   const handleSwipeToNextChapter = useCallback(() => {
     if (!nextSwipeChapter) {
+      if (allArchiveViewed && !continuationUnlocked) {
+        audioManager.playSfx('unlock');
+        onUnlockContinuation(true);
+      }
       handleSetFinished(true);
       return;
     }
@@ -367,7 +460,14 @@ export default function ChaptersGallery({
     if (firstItem?.id) {
       onMarkViewed?.(firstItem.id);
     }
-  }, [handleSetFinished, nextSwipeChapter, onMarkViewed]);
+  }, [
+    allArchiveViewed,
+    continuationUnlocked,
+    handleSetFinished,
+    nextSwipeChapter,
+    onMarkViewed,
+    onUnlockContinuation,
+  ]);
 
   // Шаг назад с первого кадра главы на последний кадр предыдущей главы
   const handleStepToPrevChapter = useCallback(() => {
@@ -663,7 +763,10 @@ export default function ChaptersGallery({
                 onChangeIndex={handleChangeCardIndex}
                 onSetFinished={handleSetFinished}
                 onMarkViewed={onMarkViewed}
-                onOpenLightbox={(idx) => onOpenLightbox(activeChapter.items, idx, true)}
+                onOpenLightbox={(idx) => {
+                  const item = activeChapter.items[idx];
+                  if (item?.id) handleOpenArchiveLightbox(item.id);
+                }}
                 onSwipeNextChapter={handleSwipeToNextChapter}
                 onStepPrevChapter={handleStepToPrevChapter}
                 onGoToChapter={(targetIdx) =>
@@ -688,7 +791,11 @@ export default function ChaptersGallery({
               chapter={activeChapter}
               viewedIds={viewedIds}
               onMarkViewed={onMarkViewed}
-              onOpenLightbox={onOpenLightbox}
+              onOpenArchiveLightbox={handleOpenArchiveLightbox}
+              onSwipeNextChapter={handleSwipeToNextChapter}
+              onStepPrevChapter={handleStepToPrevChapter}
+              canGoPrevChapter={activeChapterIdx > 0}
+              nextSwipeChapter={nextSwipeChapter}
               allArchiveViewed={allArchiveViewed}
               nextIncompleteChapter={nextIncompleteChapter}
               continuationUnlocked={continuationUnlocked}

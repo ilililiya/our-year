@@ -945,11 +945,7 @@ export default function PhotoStack({
       }
 
       if (isLastInChapter) {
-        if (nextSwipeChapter) {
-          onSwipeNextChapter?.();
-        } else {
-          onSetFinished(true);
-        }
+        onSwipeNextChapter?.();
       } else {
         onChangeIndex(safeIndex + 1);
       }
@@ -1257,28 +1253,6 @@ export default function PhotoStack({
           );
         })}
       </div>
-
-      {/* Быстрый переход к следующей непросмотренной главе */}
-      <AnimatePresence>
-        {!isFinished && isCurrentChapterComplete && nextIncompleteChapter && (
-          <HapticButton
-            key={`quick-next-${nextIncompleteChapter.idx}`}
-            haptic="medium"
-            initial={{ opacity: 0, y: 10, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.97 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            onClick={() => onGoToChapter(nextIncompleteChapter.idx)}
-            whileTap={{ scale: 0.97 }}
-            className="liquid-glass-accent mt-5 inline-flex min-h-[46px] items-center gap-2.5 rounded-full px-6 py-2.5 text-[14px] font-medium text-[#F3EFE6]"
-          >
-            <span>Следующая глава</span>
-            <span className="text-[#8C877E]">·</span>
-            <span className="text-[#F3EFE6]/80">{nextIncompleteChapter.tabLabel}</span>
-            <ArrowRight className="h-4 w-4 text-[#B85C5C]" strokeWidth={1.7} />
-          </HapticButton>
-        )}
-      </AnimatePresence>
     </div>
   );
 }
