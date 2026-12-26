@@ -239,17 +239,36 @@ export default function ChaptersGallery({
     return null;
   }, [activeChapterIdx, chapterStats]);
 
-  const preloadNextChapterItems = useMemo(() => {
-    const targetIdx = nextIncompleteChapter
-      ? nextIncompleteChapter.idx
-      : activeChapterIdx + 1 < CHAPTERS.length
-        ? activeChapterIdx + 1
-        : null;
-    if (targetIdx === null) return [];
-    const targetChapter = CHAPTERS[targetIdx];
-    const startIdx = nextIncompleteChapter ? nextIncompleteChapter.firstUnviewedIdx : 0;
-    return targetChapter.items.slice(startIdx, startIdx + 2);
-  }, [activeChapterIdx, nextIncompleteChapter]);
+  // Следующая глава для бесшовного свайпа после последней фотки текущей главы
+  const nextSwipeChapter = useMemo(() => {
+    if (activeChapterIdx + 1 < CHAPTERS.length) {
+      const seqStat = chapterStats[activeChapterIdx + 1];
+      return {
+        idx: seqStat.idx,
+        tabLabel: seqStat.tabLabel,
+        startIdx: seqStat.complete ? 0 : seqStat.firstUnviewedIdx,
+        items: CHAPTERS[seqStat.idx].items,
+      };
+    }
+    if (nextIncompleteChapter && nextIncompleteChapter.idx !== activeChapterIdx) {
+      return {
+        idx: nextIncompleteChapter.idx,
+        tabLabel: nextIncompleteChapter.tabLabel,
+        startIdx: nextIncompleteChapter.firstUnviewedIdx,
+        items: CHAPTERS[nextIncompleteChapter.idx].items,
+      };
+    }
+    return null;
+  }, [activeChapterIdx, chapterStats, nextIncompleteChapter]);
+
+  // Первые 2 кадра следующей главы сразу лежат под последней карточкой для 120 FPS перехода
+  const nextChapterPreviewItems = useMemo(() => {
+    if (!nextSwipeChapter) return [];
+    return nextSwipeChapter.items.slice(
+      nextSwipeChapter.startIdx,
+      nextSwipeChapter.startIdx + 2
+    );
+  }, [nextSwipeChapter]);
 
   useEffect(() => {
     if (archiveCompleted !== allArchiveViewed) {
@@ -322,6 +341,56 @@ export default function ChaptersGallery({
     },
     [activeChapterIdx]
   );
+
+  // Бесшовный переход свайпом с последней фотографии на следующую главу
+  const handleSwipeToNextChapter = useCallback(() => {
+    if (!nextSwipeChapter) {
+      handleSetFinished(true);
+      return;
+    }
+
+    const { idx: targetIdx, startIdx, items: targetItems } = nextSwipeChapter;
+    setActiveChapterIdx(targetIdx);
+    setCardIndices((prev) => {
+      const copy = [...prev];
+      copy[targetIdx] = startIdx;
+      return copy;
+    });
+    setFinishedMap((prev) => {
+      if (!prev[targetIdx]) return prev;
+      const copy = [...prev];
+      copy[targetIdx] = false;
+      return copy;
+    });
+
+    const firstItem = targetItems[startIdx];
+    if (firstItem?.id) {
+      onMarkViewed?.(firstItem.id);
+    }
+  }, [handleSetFinished, nextSwipeChapter, onMarkViewed]);
+
+  // Шаг назад с первого кадра главы на последний кадр предыдущей главы
+  const handleStepToPrevChapter = useCallback(() => {
+    if (activeChapterIdx <= 0) return null;
+    const prevIdx = activeChapterIdx - 1;
+    const prevItems = CHAPTERS[prevIdx].items;
+    const lastIdx = Math.max(0, prevItems.length - 1);
+
+    setActiveChapterIdx(prevIdx);
+    setCardIndices((prev) => {
+      const copy = [...prev];
+      copy[prevIdx] = lastIdx;
+      return copy;
+    });
+    setFinishedMap((prev) => {
+      if (!prev[prevIdx]) return prev;
+      const copy = [...prev];
+      copy[prevIdx] = false;
+      return copy;
+    });
+
+    return prevItems[lastIdx] || null;
+  }, [activeChapterIdx]);
 
   const handleOpenNextSection = (force = false) => {
     if (!allArchiveViewed && !force) return;
@@ -565,11 +634,11 @@ export default function ChaptersGallery({
           </div>
         </div>
 
-        {/* Основной просмотр: 120 FPS Стопка или Apple Photos Сетка */}
+        {/* Основной просмотр: 120 FPS Стопка (постоянно смонтирована между главами!) или Apple Photos Сетка */}
         <AnimatePresence mode="wait">
           {viewMode === 'stack' ? (
             <motion.div
-              key={`stack-wrap-${activeChapter.id}`}
+              key="stack-mode"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
@@ -577,10 +646,12 @@ export default function ChaptersGallery({
               className="px-4"
             >
               <PhotoStack
-                key={activeChapter.id}
+                chapterId={activeChapter.id}
                 items={activeChapter.items}
                 viewedIds={viewedIds}
-                preloadItems={preloadNextChapterItems}
+                nextSwipeChapter={nextSwipeChapter}
+                nextChapterPreviewItems={nextChapterPreviewItems}
+                canGoPrevChapter={activeChapterIdx > 0}
                 chapterNumber={activeChapterIdx + 1}
                 totalChapters={CHAPTERS.length}
                 currentIndex={currentCardIdx}
@@ -593,6 +664,8 @@ export default function ChaptersGallery({
                 onSetFinished={handleSetFinished}
                 onMarkViewed={onMarkViewed}
                 onOpenLightbox={(idx) => onOpenLightbox(activeChapter.items, idx, true)}
+                onSwipeNextChapter={handleSwipeToNextChapter}
+                onStepPrevChapter={handleStepToPrevChapter}
                 onGoToChapter={(targetIdx) =>
                   handleSelectChapter(targetIdx, {
                     jumpToFirstUnviewed: true,

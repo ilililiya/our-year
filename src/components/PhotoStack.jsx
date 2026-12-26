@@ -96,6 +96,15 @@ function StackCard({
         opacity: 0,
       };
     }
+    if (!isInitialMount && depth === 0) {
+      return {
+        x: 0,
+        y: prefersReduced ? 0 : 10,
+        scale: prefersReduced ? 1 : 0.96,
+        rotate: 0,
+        opacity: 0,
+      };
+    }
     if (!isInitialMount && depth >= 2) {
       return {
         x: 0,
@@ -703,13 +712,43 @@ function ChapterCompleteCard({
   onOpenContinuation,
   onRestartChapter,
 }) {
+  const swipeStartRef = useRef(null);
+
+  const handlePointerDown = (e) => {
+    if (e.target.closest('button, label, input, a')) return;
+    swipeStartRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handlePointerUp = (e) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+      if (allArchiveViewed) {
+        triggerMediumHaptic();
+        onOpenContinuation();
+      } else if (nextIncompleteChapter) {
+        triggerMediumHaptic();
+        onGoToChapter(nextIncompleteChapter.idx);
+      }
+    }
+  };
+
   return (
     <motion.div
       key="chapter-complete"
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => {
+        swipeStartRef.current = null;
+      }}
       initial={{ opacity: 0, scale: 0.94, y: 12 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96 }}
       transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+      style={{ touchAction: 'pan-y' }}
       className="liquid-glass-accent absolute inset-0 z-30 flex flex-col items-center justify-center rounded-[24px] px-6 text-center"
     >
       <OutlineHeart className="h-6 w-6 text-[#B85C5C]" />
@@ -767,9 +806,12 @@ function ChapterCompleteCard({
 }
 
 export default function PhotoStack({
+  chapterId,
   items,
   viewedIds,
-  preloadItems = [],
+  nextSwipeChapter = null,
+  nextChapterPreviewItems = [],
+  canGoPrevChapter = false,
   chapterNumber,
   totalChapters,
   currentIndex,
@@ -782,6 +824,8 @@ export default function PhotoStack({
   onSetFinished,
   onMarkViewed,
   onOpenLightbox,
+  onSwipeNextChapter,
+  onStepPrevChapter,
   onGoToChapter,
   onOpenContinuation,
   showSwipeHint,
@@ -811,19 +855,24 @@ export default function PhotoStack({
     };
   }, []);
 
+  // Сбрасываем ref-ы миниатюр при переключении главы
+  useEffect(() => {
+    thumbRefs.current = [];
+  }, [chapterId]);
+
   // Дедуплицированная предзагрузка следующих 3 кадров + 2 кадров следующей главы
   useEffect(() => {
     const candidates = [
       items[safeIndex + 1],
       items[safeIndex + 2],
       items[safeIndex + 3],
-      ...preloadItems,
+      ...nextChapterPreviewItems,
     ];
     candidates.forEach((candidate) => {
       if (!candidate) return;
       preloadImageUrl(candidate.type === 'video' ? candidate.poster : candidate.src);
     });
-  }, [safeIndex, items, preloadItems]);
+  }, [safeIndex, items, nextChapterPreviewItems]);
 
   // Мягко центрируем активную миниатюру в ленте кадров под стопкой
   useEffect(() => {
@@ -833,7 +882,7 @@ export default function PhotoStack({
     const targetLeft =
       activeThumb.offsetLeft - container.clientWidth / 2 + activeThumb.clientWidth / 2;
     container.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
-  }, [safeIndex]);
+  }, [safeIndex, chapterId]);
 
   const scheduleLeaveCleanup = useCallback((itemId) => {
     const prevTimer = leaveTimersRef.current.get(itemId);
@@ -868,35 +917,53 @@ export default function PhotoStack({
 
   const advanceCard = useCallback(
     (itemId, flyDir, vx = 0, vy = 0) => {
+      const isLastInChapter = safeIndex >= total - 1;
+      const switchingChapter = isLastInChapter && Boolean(nextSwipeChapter);
+
       onMarkViewed?.(itemId);
       audioManager.playSfx('swipe');
-      triggerLightHaptic();
+      if (switchingChapter) {
+        triggerMediumHaptic();
+      } else {
+        triggerLightHaptic();
+      }
       onFirstSwipe?.();
 
       isDraggingTopRef.current = false;
       dragProgress.set(0);
       setReturningId(null);
 
-      leaveSeqRef.current += 1;
-      const seq = leaveSeqRef.current;
-      setLeavingCards((prev) => ({
-        ...prev,
-        [itemId]: { dir: flyDir, vx, vy, seq },
-      }));
-      scheduleLeaveCleanup(itemId);
+      const leavingItem = items.find((it) => it.id === itemId) || currentItem;
+      if (leavingItem) {
+        leaveSeqRef.current += 1;
+        const seq = leaveSeqRef.current;
+        setLeavingCards((prev) => ({
+          ...prev,
+          [itemId]: { item: leavingItem, dir: flyDir, vx, vy, seq },
+        }));
+        scheduleLeaveCleanup(itemId);
+      }
 
-      if (safeIndex >= total - 1) {
-        onSetFinished(true);
+      if (isLastInChapter) {
+        if (nextSwipeChapter) {
+          onSwipeNextChapter?.();
+        } else {
+          onSetFinished(true);
+        }
       } else {
         onChangeIndex(safeIndex + 1);
       }
     },
     [
+      currentItem,
       dragProgress,
+      items,
+      nextSwipeChapter,
       onChangeIndex,
       onFirstSwipe,
       onMarkViewed,
       onSetFinished,
+      onSwipeNextChapter,
       safeIndex,
       scheduleLeaveCleanup,
       total,
@@ -934,6 +1001,15 @@ export default function PhotoStack({
         setReturningId(targetItem.id);
       }
       onChangeIndex(safeIndex - 1);
+      return;
+    }
+
+    if (canGoPrevChapter) {
+      const prevChapterLast = onStepPrevChapter?.();
+      if (prevChapterLast) {
+        clearLeavingFor(prevChapterLast.id);
+        setReturningId(prevChapterLast.id);
+      }
     }
   };
 
@@ -969,19 +1045,49 @@ export default function PhotoStack({
     onChangeIndex(0);
   };
 
+  // Активное 3-карточное окно + подгляд первых кадров следующей главы (для 120 FPS свайпа без мигания)
   const visibleEntries = [];
-  items.forEach((item, idx) => {
-    const leavingInfo = leavingCards[item.id] || null;
-    const inActiveWindow = !isFinished && idx >= safeIndex && idx <= safeIndex + 2;
-    if (inActiveWindow || leavingInfo) {
+  const activeIds = new Set();
+
+  if (!isFinished) {
+    const activeWindow = [];
+    for (let i = safeIndex; i < Math.min(total, safeIndex + 3); i += 1) {
+      activeWindow.push({ item: items[i], idx: i });
+    }
+    if (activeWindow.length < 3 && nextChapterPreviewItems.length > 0) {
+      for (const nextItem of nextChapterPreviewItems) {
+        if (activeWindow.length >= 3) break;
+        if (!activeWindow.some((entry) => entry.item.id === nextItem.id)) {
+          activeWindow.push({ item: nextItem, idx: -1 });
+        }
+      }
+    }
+
+    activeWindow.forEach(({ item, idx }, depth) => {
+      activeIds.add(item.id);
       visibleEntries.push({
         item,
         idx,
-        depth: inActiveWindow ? idx - safeIndex : 0,
-        leavingInfo,
+        depth,
+        leavingInfo: null,
+      });
+    });
+  }
+
+  // Добавляем улетающие карточки (включая последнюю карточку предыдущей главы!)
+  Object.values(leavingCards).forEach((info) => {
+    if (info?.item && !activeIds.has(info.item.id)) {
+      visibleEntries.push({
+        item: info.item,
+        idx: -1,
+        depth: 0,
+        leavingInfo: info,
       });
     }
   });
+
+  const isOnLastFrameWithNextChapter =
+    !isFinished && safeIndex === total - 1 && Boolean(nextSwipeChapter);
 
   return (
     <div className="flex flex-col items-center">
@@ -1048,7 +1154,7 @@ export default function PhotoStack({
         <HapticButton
           haptic="none"
           onClick={handlePrevBtn}
-          disabled={!isFinished && safeIndex === 0}
+          disabled={!isFinished && safeIndex === 0 && !canGoPrevChapter}
           whileTap={{ scale: 0.92 }}
           transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
           aria-label="Предыдущий кадр"
@@ -1057,16 +1163,32 @@ export default function PhotoStack({
           <ChevronLeft className="h-5 w-5" strokeWidth={1.6} />
         </HapticButton>
 
-        <div className="tabular-nums text-[13px] tracking-[0.14em] text-[#8C877E]">
-          {isFinished ? (
-            <span className="text-[#F3EFE6]/85">Готово</span>
-          ) : (
-            <>
-              <span className="text-[#F3EFE6]">{String(safeIndex + 1).padStart(2, '0')}</span>
-              <span className="mx-1.5 opacity-50">/</span>
-              <span>{String(total).padStart(2, '0')}</span>
-            </>
-          )}
+        <div className="flex flex-col items-center">
+          <div className="tabular-nums text-[13px] tracking-[0.14em] text-[#8C877E]">
+            {isFinished ? (
+              <span className="text-[#F3EFE6]/85">Готово</span>
+            ) : (
+              <>
+                <span className="text-[#F3EFE6]">{String(safeIndex + 1).padStart(2, '0')}</span>
+                <span className="mx-1.5 opacity-50">/</span>
+                <span>{String(total).padStart(2, '0')}</span>
+              </>
+            )}
+          </div>
+          <AnimatePresence>
+            {isOnLastFrameWithNextChapter && (
+              <motion.span
+                key={`hint-${nextSwipeChapter.idx}`}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -2 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="mt-1 inline-flex items-center gap-1 text-[11px] text-[#B85C5C]"
+              >
+                <span>Свайп дальше → {nextSwipeChapter.tabLabel}</span>
+              </motion.span>
+            )}
+          </AnimatePresence>
         </div>
 
         <HapticButton
@@ -1075,7 +1197,11 @@ export default function PhotoStack({
           disabled={isFinished}
           whileTap={{ scale: 0.92 }}
           transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
-          aria-label="Следующий кадр"
+          aria-label={
+            isOnLastFrameWithNextChapter
+              ? `Перейти к главе ${nextSwipeChapter.tabLabel}`
+              : 'Следующий кадр'
+          }
           className="liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-[#F3EFE6] transition-opacity disabled:opacity-30"
         >
           <ChevronRight className="h-5 w-5" strokeWidth={1.6} />
