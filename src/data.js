@@ -22,6 +22,7 @@ export const CONFIG = {
   heroPhotoSrc: asset('photos/hero.png'),
   bgMusicSrc: asset('audio/mayot.mp3'),
   bgMusicTargetVolume: 0.85,
+  bgMusicDuckedVolume: 0.018,
 
   // Telegram без @ (можно указать здесь или в COUPON.telegramUsername)
   telegramUsername: '',

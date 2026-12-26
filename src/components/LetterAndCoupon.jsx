@@ -45,12 +45,10 @@ export default function LetterAndCoupon() {
         className="relative mt-10 overflow-hidden rounded-[28px] px-6 py-8"
         style={{
           background:
-            'radial-gradient(120% 90% at 50% 0%, rgba(184, 92, 92, 0.1) 0%, rgba(243, 239, 230, 0.025) 38%, rgba(24, 24, 27, 0.76) 100%)',
-          backdropFilter: 'blur(22px) saturate(140%)',
-          WebkitBackdropFilter: 'blur(22px) saturate(140%)',
-          border: '1px solid rgba(243, 239, 230, 0.14)',
+            'radial-gradient(120% 90% at 50% 0%, rgba(184, 92, 92, 0.13) 0%, rgba(30, 30, 35, 0.9) 38%, rgba(20, 20, 24, 0.95) 100%)',
+          border: '1px solid rgba(243, 239, 230, 0.13)',
           boxShadow:
-            'inset 0 1px 0 rgba(243, 239, 230, 0.12), 0 18px 48px rgba(0, 0, 0, 0.45), 0 0 40px rgba(184, 92, 92, 0.06)',
+            'inset 0 1px 0 rgba(243, 239, 230, 0.11), 0 16px 44px rgba(0, 0, 0, 0.45), 0 0 36px rgba(184, 92, 92, 0.06)',
         }}
       >
         {/* Деликатный водяной знак «26» в углу карточки */}

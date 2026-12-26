@@ -10,7 +10,7 @@ const SFX_GAINS = {
 };
 
 const TARGET_GAIN = CONFIG.bgMusicTargetVolume ?? 0.85;
-const DUCKED_GAIN = 0.06;
+const DUCKED_GAIN = CONFIG.bgMusicDuckedVolume ?? 0.018;
 const SILENT_GAIN = 0.0001;
 
 /**
@@ -43,6 +43,7 @@ class AudioManager {
     this.stopTimer = null;
     this.listeners = new Set();
     this.stateListenerAttached = false;
+    this.visibilityListenerAttached = false;
   }
 
   hasActiveMedia() {
@@ -119,8 +120,28 @@ class AudioManager {
           if (
             this.unlocked &&
             !this.userMuted &&
+            !document.hidden &&
             (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted')
           ) {
+            this.ctx.resume().catch(() => {});
+          }
+        });
+      }
+
+      if (!this.visibilityListenerAttached && typeof document !== 'undefined') {
+        this.visibilityListenerAttached = true;
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) {
+            this.activeVideos.forEach((vid) => {
+              if (vid && !vid.paused) vid.pause();
+            });
+            if (this.activeVoice && !this.activeVoice.paused) {
+              this.activeVoice.pause();
+            }
+            if (this.ctx && this.ctx.state === 'running') {
+              this.ctx.suspend().catch(() => {});
+            }
+          } else if (this.unlocked && !this.userMuted && this.ctx) {
             this.ctx.resume().catch(() => {});
           }
         });
@@ -355,7 +376,8 @@ class AudioManager {
   }
 
   /**
-   * Идемпотентное плавное приглушение фонового трека до 0.06 за 0.65 сек.
+   * Идемпотентное быстрое и плавное приглушение фонового трека до 0.018 за 0.38 сек,
+   * чтобы голос в видео и кружочках был идеально слышен.
    */
   onVideoPlay(videoEl) {
     if (this.activeVideos.has(videoEl)) return;
@@ -375,15 +397,15 @@ class AudioManager {
         this.ctx.resume().catch(() => {});
       }
       if (this.isMusicRunning) {
-        this.rampMusicGain(DUCKED_GAIN, 0.65);
+        this.rampMusicGain(DUCKED_GAIN, 0.38);
       } else if (this.musicBuffer) {
-        this.startBufferPlayback(DUCKED_GAIN, 0.65);
+        this.startBufferPlayback(DUCKED_GAIN, 0.38);
       }
     }
   }
 
   /**
-   * Плавное возвращение громкости от 0.06 к 0.85 за 1.1 сек после паузы или завершения видео.
+   * Плавное возвращение громкости к 0.85 за 1.05 сек после паузы или завершения видео.
    */
   onVideoStop(videoEl) {
     if (!this.activeVideos.has(videoEl)) return;
@@ -395,15 +417,15 @@ class AudioManager {
       this.ctx.resume().catch(() => {});
     }
     if (this.isMusicRunning) {
-      this.rampMusicGain(TARGET_GAIN, 1.1);
+      this.rampMusicGain(TARGET_GAIN, 1.05);
     } else if (this.musicBuffer) {
-      this.startBufferPlayback(TARGET_GAIN, 1.1);
+      this.startBufferPlayback(TARGET_GAIN, 1.05);
     }
     this.emit();
   }
 
   /**
-   * Плавное приглушение фонового трека до 0.06 за 0.6 сек при запуске голосового
+   * Плавное приглушение фонового трека до 0.018 за 0.4 сек при запуске голосового
    * и автоматическая пауза любого играющего видео/кружочка.
    */
   onVoicePlay(audioEl) {
@@ -423,9 +445,9 @@ class AudioManager {
         this.ctx.resume().catch(() => {});
       }
       if (this.isMusicRunning) {
-        this.rampMusicGain(DUCKED_GAIN, 0.6);
+        this.rampMusicGain(DUCKED_GAIN, 0.4);
       } else if (this.musicBuffer) {
-        this.startBufferPlayback(DUCKED_GAIN, 0.6);
+        this.startBufferPlayback(DUCKED_GAIN, 0.4);
       }
     }
   }
@@ -477,6 +499,32 @@ class AudioManager {
     }
 
     this.playFallbackTone(ctx, name, volume);
+  }
+
+  /**
+   * Мягкий психоакустический саб-импульс (14–20мс, 64->34 Гц) — физический тактильный отклик
+   * даже в браузерах/WebView, где системный Vibration API ограничен.
+   */
+  playTactilePulse(kind = 'light') {
+    if (this.userMuted || !this.ctx || this.ctx.state !== 'running') return;
+    try {
+      const now = this.ctx.currentTime;
+      const dur = kind === 'medium' ? 0.02 : 0.014;
+      const peak = kind === 'medium' ? 0.075 : 0.05;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(kind === 'medium' ? 72 : 64, now);
+      osc.frequency.exponentialRampToValueAtTime(34, now + dur);
+      gain.gain.setValueAtTime(peak, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.004);
+    } catch {
+      // Безопасно игнорируем
+    }
   }
 
   playFallbackTone(ctx, name, volume) {

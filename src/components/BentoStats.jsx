@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, useInView, useReducedMotion } from 'framer-motion';
 import { BENTO_STATS, QUOTE, RINK_BRIDGE } from '../data.js';
+import { triggerLightHaptic } from '../utils/haptics.js';
 import { OutlineHeart, SectionDivider, Watermark26 } from './Accents.jsx';
 
 function formatRuNumber(n) {
@@ -79,9 +80,10 @@ export default function BentoStats() {
           return (
             <motion.article
               key={item.id}
+              onClick={() => triggerLightHaptic()}
               initial={{ opacity: 0, y: 18, scale: 0.985 }}
               whileInView={{ opacity: 1, y: 0, scale: 1 }}
-              whileTap={{ scale: 0.985 }}
+              whileTap={{ scale: 0.98 }}
               viewport={{ once: true, amount: 0.2 }}
               transition={{
                 duration: 0.62,
@@ -90,7 +92,7 @@ export default function BentoStats() {
               }}
               className={`${
                 item.accent ? 'liquid-glass-accent' : 'liquid-glass'
-              } ${isWide ? 'col-span-2 px-5 py-6' : 'col-span-1 px-4 py-5'} rounded-[22px] will-change-transform`}
+              } ${isWide ? 'col-span-2 px-5 py-6' : 'col-span-1 px-4 py-5'} cursor-pointer rounded-[22px]`}
             >
               <div
                 className={`${

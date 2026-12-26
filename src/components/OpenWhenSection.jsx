@@ -12,6 +12,7 @@ import { CloudLightning, CloudRain, MessageCircleHeart, MoonStar } from 'lucide-
 import { OPEN_WHEN } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
 import { triggerLightHaptic } from '../utils/haptics.js';
+import { lockBodyScroll } from '../utils/scrollLock.js';
 import { OutlineHeart } from './Accents.jsx';
 
 const ICON_MAP = {
@@ -47,8 +48,7 @@ function IosBottomSheet({ item, onClose }) {
   useEffect(() => {
     if (!item) return;
     sheetY.set(0);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
 
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
@@ -57,7 +57,7 @@ function IosBottomSheet({ item, onClose }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlockScroll();
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [item, onClose, sheetY]);
@@ -157,7 +157,7 @@ function IosBottomSheet({ item, onClose }) {
             style={{ backgroundColor: scrimBg }}
             onClick={onClose}
             aria-hidden="true"
-            className="fixed inset-0 backdrop-blur-md"
+            className="fixed inset-0 overscroll-contain backdrop-blur-sm"
           />
 
           {/* Внешний слой отвечает за пружинный въезд/выезд шторки без конфликта с MotionValue */}

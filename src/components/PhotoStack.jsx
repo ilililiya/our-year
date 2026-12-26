@@ -22,6 +22,23 @@ import { audioManager } from '../utils/audioManager.js';
 import { triggerLightHaptic, triggerMediumHaptic } from '../utils/haptics.js';
 import { OutlineHeart } from './Accents.jsx';
 
+// Кэш предзагруженных URL, чтобы не пересоздавать Image() при свайпах
+const PRELOADED_URLS = new Set();
+const MAX_PRELOAD_CACHE = 40;
+
+function preloadImageUrl(src) {
+  if (!src || PRELOADED_URLS.has(src)) return;
+  if (PRELOADED_URLS.size >= MAX_PRELOAD_CACHE) {
+    const first = PRELOADED_URLS.values().next().value;
+    if (first) PRELOADED_URLS.delete(first);
+  }
+  PRELOADED_URLS.add(src);
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = src;
+  img.decode?.().catch(() => {});
+}
+
 // Проекция импульса по Apple WWDC "Designing Fluid Interfaces"
 function project(velocityPxPerSec, decelerationRate = 0.99) {
   return ((velocityPxPerSec / 1000) * decelerationRate) / (1 - decelerationRate);
@@ -39,16 +56,16 @@ const REST_TARGETS = {
 
 const SETTLE_SPRING = {
   type: 'spring',
-  stiffness: 380,
-  damping: 32,
-  mass: 0.85,
+  stiffness: 400,
+  damping: 33,
+  mass: 0.82,
 };
 
 const RETURN_SPRING = {
   type: 'spring',
-  stiffness: 360,
-  damping: 32,
-  mass: 0.85,
+  stiffness: 380,
+  damping: 33,
+  mass: 0.82,
 };
 
 function StackCard({
@@ -68,7 +85,6 @@ function StackCard({
   const prefersReduced = useReducedMotion();
   const isTop = depth === 0 && !leavingInfo;
 
-  // Начальные значения при монтировании без рывков
   const getInitialValues = () => {
     if (enterFromBack && depth === 0) {
       return {
@@ -109,7 +125,6 @@ function StackCard({
   const cardRotate = useMotionValue(initialRef.current.rotate);
   const cardOpacity = useMotionValue(initialRef.current.opacity);
 
-  // Лёгкий световой блик при свайпе — чистый opacity, 0 стоимости на GPU
   const sheenOpacity = useTransform(x, [-220, 0, 220], [0.16, 0, 0.16]);
 
   const activeAnimsRef = useRef([]);
@@ -125,14 +140,14 @@ function StackCard({
   });
   const wasDraggedRef = useRef(false);
 
-  // Видео-состояние (только для видео-карточек)
+  // Видео-состояние (120 FPS прогресс через прямую запись transform: scaleX без React-ререндеров)
   const videoRef = useRef(null);
   const progressBarRef = useRef(null);
+  const progressFillRef = useRef(null);
   const flashTimerRef = useRef(null);
   const isScrubbingRef = useRef(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [flashIcon, setFlashIcon] = useState(null);
 
   const stopAllAnims = useCallback(() => {
@@ -146,18 +161,24 @@ function StackCard({
     activeAnimsRef.current = [];
   }, []);
 
+  const setBarScale = useCallback((ratio) => {
+    if (progressFillRef.current) {
+      progressFillRef.current.style.transform = `scaleX(${Math.max(0, Math.min(1, ratio))})`;
+    }
+  }, []);
+
   useEffect(() => {
     const vid = videoRef.current;
     return () => {
       stopAllAnims();
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
       if (vid && !vid.paused) {
+        vid.pause();
         audioManager.onVideoStop(vid);
       }
     };
   }, [stopAllAnims]);
 
-  // Ставим видео на паузу, если карточка ушла с верхнего слоя
   useEffect(() => {
     const vid = videoRef.current;
     if (!isTop && vid && !vid.paused) {
@@ -165,13 +186,30 @@ function StackCard({
     }
   }, [isTop]);
 
+  // Автопауза видео, если пользователь пролистал стопку далеко за пределы экрана
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!isTop || !vid || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0]?.isIntersecting && !vid.paused) {
+          vid.pause();
+        }
+      },
+      { threshold: 0.05 }
+    );
+    observer.observe(vid);
+    return () => observer.disconnect();
+  }, [isTop]);
+
+  // 120 FPS обновление шкалы прогресса видео без React-ререндеров
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = null;
     const tick = () => {
       const vid = videoRef.current;
       if (vid && vid.duration && !isScrubbingRef.current) {
-        setProgress(Math.min(1, vid.currentTime / vid.duration));
+        setBarScale(vid.currentTime / vid.duration);
       }
       rafId = requestAnimationFrame(tick);
     };
@@ -179,9 +217,8 @@ function StackCard({
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [isPlaying]);
+  }, [isPlaying, setBarScale]);
 
-  // 1:1 непрерывная 4-DOF интерполяция подложек (scale, y, rotate, opacity) во время драга верхней карточки
   useMotionValueEvent(dragProgress, 'change', (p) => {
     if (!isDraggingTopRef.current || leavingInfo) return;
     if (depth === 1) {
@@ -199,7 +236,6 @@ function StackCard({
     }
   });
 
-  // Плавное дотягивание из текущего живого значения при смене глубины, вылете или отмене свайпа
   const isLeaving = Boolean(leavingInfo);
   const leaveDir = leavingInfo?.dir ?? -1;
   const leaveVx = leavingInfo?.vx ?? 0;
@@ -227,25 +263,25 @@ function StackCard({
       activeAnimsRef.current = [
         animate(x, targetX, {
           type: 'spring',
-          stiffness: 250,
+          stiffness: 260,
           damping: 27,
-          mass: 0.85,
+          mass: 0.82,
           velocity: leaveVx,
         }),
         animate(y, targetY, {
           type: 'spring',
-          stiffness: 240,
+          stiffness: 250,
           damping: 28,
-          mass: 0.85,
+          mass: 0.82,
           velocity: leaveVy * 0.25,
         }),
         animate(cardRotate, targetRot, {
           type: 'spring',
-          stiffness: 260,
+          stiffness: 270,
           damping: 26,
         }),
         animate(cardOpacity, 0, {
-          duration: 0.3,
+          duration: 0.28,
           ease: [0.32, 0.72, 0, 1],
         }),
       ];
@@ -266,7 +302,7 @@ function StackCard({
       animate(cardScale, target.scale, springCfg),
       animate(cardRotate, prefersReduced ? 0 : target.rotate, springCfg),
       animate(cardOpacity, target.opacity, {
-        duration: prefersReduced ? 0.18 : 0.24,
+        duration: prefersReduced ? 0.18 : 0.22,
         ease: [0.22, 1, 0.36, 1],
       }),
     ];
@@ -292,7 +328,7 @@ function StackCard({
     setFlashIcon(iconName);
     flashTimerRef.current = setTimeout(() => {
       setFlashIcon(null);
-    }, 400);
+    }, 360);
   };
 
   const toggleVideo = () => {
@@ -318,13 +354,14 @@ function StackCard({
     const rect = bar.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     vid.currentTime = ratio * vid.duration;
-    setProgress(ratio);
+    setBarScale(ratio);
   };
 
   const handleSeekPointerDown = (e) => {
     e.stopPropagation();
     isScrubbingRef.current = true;
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    triggerLightHaptic();
     seekByClientX(e.clientX);
   };
 
@@ -373,18 +410,20 @@ function StackCard({
     const dy = e.clientY - p.startY;
 
     if (p.state === 'pending') {
-      if (Math.abs(dy) > 9 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+      // Вертикальный скролл страницы всегда имеет приоритет — не блокируем скролл на Android/iOS!
+      if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx) * 0.85) {
         p.state = 'scrolling';
         return;
       }
-      if (Math.abs(dx) > 7 && Math.abs(dx) >= Math.abs(dy) * 0.85) {
+      // Горизонтальный свайп включается только при явном горизонтальном движении
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.35) {
         p.state = 'dragging';
         wasDraggedRef.current = true;
         isDraggingTopRef.current = true;
         try {
           e.currentTarget.setPointerCapture?.(e.pointerId);
         } catch {
-          // игнорируем если браузер не поддерживает
+          // игнорируем
         }
       } else {
         return;
@@ -398,7 +437,7 @@ function StackCard({
     }
 
     const nextX = p.grabBaseX + dx;
-    const nextY = p.grabBaseY + dy * 0.24 - Math.min(8, Math.abs(nextX) * 0.025);
+    const nextY = p.grabBaseY + dy * 0.22 - Math.min(8, Math.abs(nextX) * 0.025);
 
     x.set(nextX);
     y.set(nextY);
@@ -418,7 +457,6 @@ function StackCard({
 
     if (!wasDragging) return;
 
-    // Вычисляем реальную скорость пальца (px/s) по последним сэмплам
     let vx = 0;
     let vy = 0;
     if (p.samples.length >= 2) {
@@ -446,7 +484,7 @@ function StackCard({
       stopAllAnims();
       const cancelSpring = prefersReduced
         ? { duration: 0.18, ease: 'easeOut' }
-        : { type: 'spring', stiffness: 420, damping: 32, velocity: vx };
+        : { type: 'spring', stiffness: 440, damping: 33, velocity: vx };
       activeAnimsRef.current = [
         animate(x, 0, cancelSpring),
         animate(
@@ -454,14 +492,14 @@ function StackCard({
           0,
           prefersReduced
             ? { duration: 0.18, ease: 'easeOut' }
-            : { type: 'spring', stiffness: 420, damping: 32, velocity: vy * 0.25 }
+            : { type: 'spring', stiffness: 440, damping: 33, velocity: vy * 0.25 }
         ),
         animate(
           cardRotate,
           0,
           prefersReduced
             ? { duration: 0.18, ease: 'easeOut' }
-            : { type: 'spring', stiffness: 420, damping: 32 }
+            : { type: 'spring', stiffness: 440, damping: 33 }
         ),
       ];
     }
@@ -503,15 +541,14 @@ function StackCard({
       aria-hidden={!isTop}
       className={`absolute inset-0 overflow-hidden rounded-[24px] border bg-[#141416] will-change-transform ${
         isTop
-          ? 'cursor-grab border-[#F3EFE6]/12 shadow-[0_22px_54px_rgba(0,0,0,0.62)] active:cursor-grabbing'
+          ? 'cursor-grab border-[#F3EFE6]/12 shadow-[0_20px_48px_rgba(0,0,0,0.6)] active:cursor-grabbing'
           : depth === 1
-            ? 'border-[#F3EFE6]/10 shadow-[0_18px_42px_rgba(0,0,0,0.52)]'
-            : 'border-[#F3EFE6]/8 shadow-[0_14px_34px_rgba(0,0,0,0.45)]'
+            ? 'border-[#F3EFE6]/10 shadow-[0_16px_38px_rgba(0,0,0,0.5)]'
+            : 'border-[#F3EFE6]/8 shadow-[0_12px_30px_rgba(0,0,0,0.42)]'
       }`}
     >
       {item.type === 'video' ? (
         <div className="relative h-full w-full bg-[#0B0B0C]">
-          {/* Постер всегда лежит базовым слоем — 0 чёрных вспышек на iOS Safari */}
           <img
             src={item.poster}
             alt={item.caption || 'Видео из главы'}
@@ -539,7 +576,7 @@ function StackCard({
               }}
               onEnded={(e) => {
                 setIsPlaying(false);
-                setProgress(0);
+                setBarScale(0);
                 audioManager.onVideoStop(e.currentTarget);
               }}
               className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ${
@@ -548,20 +585,18 @@ function StackCard({
             />
           )}
 
-          {/* Кнопка Play: полностью исчезает при воспроизведении */}
           {isTop && (
             <div
               className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0B0B0C]/20 transition-opacity duration-200 ${
                 isPlaying ? 'opacity-0' : 'opacity-100'
               }`}
             >
-              <span className="liquid-glass flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
+              <span className="liquid-glass-float flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
                 <Play className="ml-0.5 h-6 w-6" strokeWidth={1.6} />
               </span>
             </div>
           )}
 
-          {/* Короткий 400мс всплывающий индикатор при тапе */}
           <AnimatePresence>
             {isTop && flashIcon && (
               <motion.div
@@ -569,10 +604,10 @@ function StackCard({
                 initial={{ opacity: 0, scale: 0.85 }}
                 animate={{ opacity: 0.92, scale: 1 }}
                 exit={{ opacity: 0, scale: 1.08 }}
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                 className="pointer-events-none absolute inset-0 flex items-center justify-center"
               >
-                <span className="liquid-glass flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
+                <span className="liquid-glass-float flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
                   {flashIcon === 'pause' ? (
                     <Pause className="h-5 w-5" strokeWidth={1.6} />
                   ) : (
@@ -583,7 +618,6 @@ function StackCard({
             )}
           </AnimatePresence>
 
-          {/* Тонкая полоса прогресса внизу с плавной перемоткой тапом и свайпом */}
           {isTop && (
             <div
               ref={progressBarRef}
@@ -596,14 +630,15 @@ function StackCard({
               aria-label="Прогресс видео"
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={Math.round(progress * 100)}
+              aria-valuenow={0}
               className="absolute inset-x-0 bottom-0 z-20 cursor-pointer px-4 pb-3 pt-6"
               style={{ touchAction: 'none' }}
             >
               <div className="h-[3px] w-full overflow-hidden rounded-full bg-[#F3EFE6]/25">
                 <div
-                  className="h-full rounded-full bg-[#F3EFE6]"
-                  style={{ width: `${progress * 100}%` }}
+                  ref={progressFillRef}
+                  className="h-full w-full origin-left rounded-full bg-[#F3EFE6]"
+                  style={{ transform: 'scaleX(0)' }}
                 />
               </div>
             </div>
@@ -620,7 +655,6 @@ function StackCard({
         />
       )}
 
-      {/* Деликатный световой блик при движении карточки */}
       {isTop && !prefersReduced && (
         <motion.div
           aria-hidden="true"
@@ -633,17 +667,16 @@ function StackCard({
         />
       )}
 
-      {/* Ненавязчивая подсказка свайпа на первой карточке до первого свайпа */}
       <AnimatePresence>
         {isTop && showSwipeHint && (
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 6 }}
-            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4"
           >
-            <div className="liquid-glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-[12px] text-[#F3EFE6]/90">
+            <div className="liquid-glass-float inline-flex items-center gap-2 rounded-full px-4 py-2 text-[12px] text-[#F3EFE6]/90">
               <MoveHorizontal className="h-3.5 w-3.5 text-[#B85C5C]" strokeWidth={1.6} />
               <span>Свайпай фото влево или вправо</span>
             </div>
@@ -675,7 +708,7 @@ function ChapterCompleteCard({
       initial={{ opacity: 0, scale: 0.94, y: 12 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96 }}
-      transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
       className="liquid-glass-accent absolute inset-0 z-30 flex flex-col items-center justify-center rounded-[24px] px-6 text-center"
     >
       <OutlineHeart className="h-6 w-6 text-[#B85C5C]" />
@@ -701,12 +734,10 @@ function ChapterCompleteCard({
               onOpenContinuation();
             }}
             whileTap={{ scale: 0.96 }}
-            transition={{ type: 'spring', bounce: 0, duration: 0.18 }}
+            transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
             className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border border-[#B85C5C]/40 bg-[#B85C5C]/20 px-6 text-[14px] font-medium text-[#F3EFE6] shadow-[0_10px_28px_rgba(184,92,92,0.18)]"
           >
-            <span>
-              {continuationUnlocked ? 'К любимому кружочку' : 'Открыть продолжение'}
-            </span>
+            <span>{continuationUnlocked ? 'К любимому кружочку' : 'Открыть продолжение'}</span>
             <ArrowDown className="h-4 w-4 text-[#F3EFE6]" strokeWidth={1.7} />
           </motion.button>
         ) : nextIncompleteChapter ? (
@@ -717,10 +748,10 @@ function ChapterCompleteCard({
               onGoToChapter(nextIncompleteChapter.idx);
             }}
             whileTap={{ scale: 0.96 }}
-            transition={{ type: 'spring', bounce: 0, duration: 0.18 }}
+            transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
             className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border border-[#B85C5C]/40 bg-[#B85C5C]/20 px-6 text-[14px] font-medium text-[#F3EFE6] shadow-[0_10px_28px_rgba(184,92,92,0.18)]"
           >
-            <span>Перейти к главе · {nextIncompleteChapter.tabLabel}</span>
+            <span>Перейти · {nextIncompleteChapter.tabLabel}</span>
             <ArrowRight className="h-4 w-4 shrink-0 text-[#F3EFE6]" strokeWidth={1.7} />
           </motion.button>
         ) : null}
@@ -745,6 +776,7 @@ function ChapterCompleteCard({
 
 export default function PhotoStack({
   items,
+  viewedIds,
   preloadItems = [],
   chapterNumber,
   totalChapters,
@@ -772,6 +804,8 @@ export default function PhotoStack({
   const initialMountRef = useRef(true);
   const leaveSeqRef = useRef(0);
   const leaveTimersRef = useRef(new Map());
+  const filmstripRef = useRef(null);
+  const thumbRefs = useRef([]);
 
   const [leavingCards, setLeavingCards] = useState({});
   const [returningId, setReturningId] = useState(null);
@@ -785,7 +819,7 @@ export default function PhotoStack({
     };
   }, []);
 
-  // Асинхронная предзагрузка и декодирование следующих 3 фото + 2 фото следующей главы в память GPU
+  // Дедуплицированная предзагрузка следующих 3 кадров + 2 кадров следующей главы
   useEffect(() => {
     const candidates = [
       items[safeIndex + 1],
@@ -795,14 +829,19 @@ export default function PhotoStack({
     ];
     candidates.forEach((candidate) => {
       if (!candidate) return;
-      const src = candidate.type === 'video' ? candidate.poster : candidate.src;
-      if (!src) return;
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = src;
-      img.decode?.().catch(() => {});
+      preloadImageUrl(candidate.type === 'video' ? candidate.poster : candidate.src);
     });
   }, [safeIndex, items, preloadItems]);
+
+  // Мягко центрируем активную миниатюру в ленте кадров под стопкой
+  useEffect(() => {
+    const container = filmstripRef.current;
+    const activeThumb = thumbRefs.current[safeIndex];
+    if (!container || !activeThumb) return;
+    const targetLeft =
+      activeThumb.offsetLeft - container.clientWidth / 2 + activeThumb.clientWidth / 2;
+    container.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+  }, [safeIndex]);
 
   const scheduleLeaveCleanup = useCallback((itemId) => {
     const prevTimer = leaveTimersRef.current.get(itemId);
@@ -816,7 +855,7 @@ export default function PhotoStack({
         delete copy[itemId];
         return copy;
       });
-    }, 420);
+    }, 380);
 
     leaveTimersRef.current.set(itemId, timerId);
   }, []);
@@ -842,7 +881,6 @@ export default function PhotoStack({
       triggerLightHaptic();
       onFirstSwipe?.();
 
-      // Сбрасываем dragProgress только после снятия флага isDraggingTopRef — подложки НЕ прыгают!
       isDraggingTopRef.current = false;
       dragProgress.set(0);
       setReturningId(null);
@@ -912,6 +950,21 @@ export default function PhotoStack({
     advanceCard(currentItem.id, -1, -900, -40);
   };
 
+  const handleJumpToThumb = (idx) => {
+    const targetItem = items[idx];
+    if (!targetItem) return;
+    triggerLightHaptic();
+    audioManager.playSfx('tap');
+    onFirstSwipe?.();
+    isDraggingTopRef.current = false;
+    dragProgress.set(0);
+    clearLeavingFor(targetItem.id);
+    setReturningId(null);
+    onSetFinished(false);
+    onChangeIndex(idx);
+    onMarkViewed?.(targetItem.id);
+  };
+
   const handleRestartChapter = () => {
     audioManager.playSfx('swipe');
     isDraggingTopRef.current = false;
@@ -924,7 +977,6 @@ export default function PhotoStack({
     onChangeIndex(0);
   };
 
-  // Единое окно постоянных карточек (depth 0, 1, 2 + улетающие) с неизменным key={item.id}
   const visibleEntries = [];
   items.forEach((item, idx) => {
     const leavingInfo = leavingCards[item.id] || null;
@@ -942,7 +994,7 @@ export default function PhotoStack({
   return (
     <div className="flex flex-col items-center">
       {/* Стопка карточек */}
-      <div className="relative h-[430px] w-full max-w-[340px]">
+      <div className="relative h-[420px] w-full max-w-[340px]">
         {visibleEntries.map(({ item, idx, depth, leavingInfo }) => (
           <StackCard
             key={item.id}
@@ -961,7 +1013,6 @@ export default function PhotoStack({
           />
         ))}
 
-        {/* Карточка завершения главы */}
         <AnimatePresence>
           {isFinished && (
             <ChapterCompleteCard
@@ -979,8 +1030,8 @@ export default function PhotoStack({
         </AnimatePresence>
       </div>
 
-      {/* Подпись: если текст есть — выделяем в красивой стеклянной плашке; если нет — НИЧЕГО не пишем */}
-      <div className="mt-9 flex min-h-[24px] w-full max-w-[340px] items-center justify-center px-1 text-center">
+      {/* Подпись (если есть) */}
+      <div className="mt-8 flex min-h-[24px] w-full max-w-[340px] items-center justify-center px-1 text-center">
         <AnimatePresence mode="wait">
           {!isFinished && currentItem?.caption ? (
             <motion.div
@@ -988,7 +1039,7 @@ export default function PhotoStack({
               initial={{ opacity: 0, y: 8, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -6, scale: 0.98 }}
-              transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
               className="liquid-glass-accent inline-flex max-w-full items-center gap-2.5 rounded-2xl border-[#B85C5C]/30 px-4 py-2.5 shadow-[0_10px_26px_rgba(184,92,92,0.12)]"
             >
               <OutlineHeart className="h-3.5 w-3.5 shrink-0 text-[#B85C5C]" />
@@ -1000,7 +1051,7 @@ export default function PhotoStack({
         </AnimatePresence>
       </div>
 
-      {/* Управление стопкой */}
+      {/* Кнопки Вперёд / Назад + счётчик */}
       <div className="mt-3 flex w-full max-w-[340px] items-center justify-between">
         <motion.button
           type="button"
@@ -1039,7 +1090,57 @@ export default function PhotoStack({
         </motion.button>
       </div>
 
-      {/* Быстрый переход к следующей непросмотренной главе показываем ТОЛЬКО если текущая глава уже полностью просмотрена */}
+      {/* Интерактивная лента миниатюр (iOS Photos Scrubber) для быстрого перехода к любому кадру */}
+      <div
+        ref={filmstripRef}
+        className="no-scrollbar mt-4 flex w-full max-w-[340px] items-center gap-1.5 overflow-x-auto px-1 py-1.5"
+        aria-label="Лента кадров главы"
+      >
+        {items.map((item, idx) => {
+          const isActive = !isFinished && idx === safeIndex;
+          const isViewed = viewedIds?.has(item.id);
+          const thumbSrc = item.type === 'video' ? item.poster : item.src;
+          return (
+            <motion.button
+              key={item.id}
+              ref={(el) => {
+                thumbRefs.current[idx] = el;
+              }}
+              type="button"
+              onClick={() => handleJumpToThumb(idx)}
+              whileTap={{ scale: 0.92 }}
+              transition={{ type: 'spring', stiffness: 520, damping: 32 }}
+              aria-label={`Кадр ${idx + 1}`}
+              aria-current={isActive ? 'true' : undefined}
+              className={`relative h-[44px] w-[34px] shrink-0 overflow-hidden rounded-[9px] border transition-transform duration-200 ${
+                isActive
+                  ? 'scale-110 border-[#F3EFE6] opacity-100 shadow-[0_6px_16px_rgba(0,0,0,0.5)]'
+                  : isViewed
+                    ? 'border-[#F3EFE6]/16 opacity-75 hover:opacity-100'
+                    : 'border-[#F3EFE6]/10 opacity-45 hover:opacity-80'
+              }`}
+            >
+              <img
+                src={thumbSrc}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="h-full w-full object-cover"
+              />
+              {item.type === 'video' && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 flex items-center justify-center bg-[#0B0B0C]/35"
+                >
+                  <Play className="h-2.5 w-2.5 text-[#F3EFE6]" fill="currentColor" />
+                </span>
+              )}
+            </motion.button>
+          );
+        })}
+      </div>
+
+      {/* Быстрый переход к следующей непросмотренной главе */}
       <AnimatePresence>
         {!isFinished && isCurrentChapterComplete && nextIncompleteChapter && (
           <motion.button
@@ -1048,13 +1149,13 @@ export default function PhotoStack({
             initial={{ opacity: 0, y: 10, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.97 }}
-            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
             onClick={() => {
               triggerMediumHaptic();
               onGoToChapter(nextIncompleteChapter.idx);
             }}
             whileTap={{ scale: 0.97 }}
-            className="liquid-glass-accent mt-6 inline-flex min-h-[46px] items-center gap-2.5 rounded-full px-6 py-2.5 text-[14px] font-medium text-[#F3EFE6]"
+            className="liquid-glass-accent mt-5 inline-flex min-h-[46px] items-center gap-2.5 rounded-full px-6 py-2.5 text-[14px] font-medium text-[#F3EFE6]"
           >
             <span>Следующая глава</span>
             <span className="text-[#8C877E]">·</span>

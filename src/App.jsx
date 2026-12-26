@@ -48,11 +48,22 @@ export default function App() {
   const [unlocked, setUnlocked] = useState(false);
   const [archiveCompleted, setArchiveCompleted] = useState(false);
   const [continuationUnlocked, setContinuationUnlocked] = useState(false);
-  const [lightboxState, setLightboxState] = useState({ items: [], index: null });
+  const [viewedIds, setViewedIds] = useState(() => new Set());
+  const [lightboxState, setLightboxState] = useState({ items: [], index: null, trackViewed: false });
   const [grainUrl, setGrainUrl] = useState('');
   const [eggState, setEggState] = useState({ visible: false, index: -1, seq: 0 });
   const continuationRef = useRef(null);
   const eggTimerRef = useRef(null);
+
+  const markItemViewed = useCallback((itemId) => {
+    if (!itemId) return;
+    setViewedIds((prev) => {
+      if (prev.has(itemId)) return prev;
+      const next = new Set(prev);
+      next.add(itemId);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     try {
@@ -96,21 +107,35 @@ export default function App() {
     setEggState((prev) => ({ ...prev, visible: false }));
   }, []);
 
-  const handleOpenLightbox = useCallback((items, index) => {
-    setLightboxState({ items, index });
-  }, []);
+  const handleOpenLightbox = useCallback(
+    (items, index, trackViewed = true) => {
+      if (trackViewed && items?.[index]?.id) {
+        markItemViewed(items[index].id);
+      }
+      setLightboxState({ items, index, trackViewed });
+    },
+    [markItemViewed]
+  );
 
   const handleOpenDogLightbox = useCallback(() => {
-    setLightboxState({ items: [BONUS_ITEMS[1]], index: 0 });
+    setLightboxState({ items: [BONUS_ITEMS[1]], index: 0, trackViewed: false });
   }, []);
 
   const handleCloseLightbox = useCallback(() => {
     setLightboxState((prev) => ({ ...prev, index: null }));
   }, []);
 
-  const handleChangeLightboxIndex = useCallback((index) => {
-    setLightboxState((prev) => ({ ...prev, index }));
-  }, []);
+  const handleChangeLightboxIndex = useCallback(
+    (index) => {
+      setLightboxState((prev) => {
+        if (prev.trackViewed && prev.items?.[index]?.id) {
+          markItemViewed(prev.items[index].id);
+        }
+        return { ...prev, index };
+      });
+    },
+    [markItemViewed]
+  );
 
   const handleUnlockContinuation = useCallback(
     (force = false) => {
@@ -140,13 +165,15 @@ export default function App() {
               onDismiss={dismissEasterEgg}
             />
             <motion.div
-              initial={{ opacity: 0, scale: 0.985 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
             >
               <HeroSection />
               <BentoStats />
               <ChaptersGallery
+                viewedIds={viewedIds}
+                onMarkViewed={markItemViewed}
                 onOpenLightbox={handleOpenLightbox}
                 archiveCompleted={archiveCompleted}
                 onArchiveCompleteChange={setArchiveCompleted}

@@ -10,6 +10,7 @@ import {
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { audioManager } from '../utils/audioManager.js';
 import { triggerLightHaptic } from '../utils/haptics.js';
+import { lockBodyScroll } from '../utils/scrollLock.js';
 import { OutlineHeart } from './Accents.jsx';
 
 function project(velocityPxPerSec, decelerationRate = 0.99) {
@@ -54,7 +55,7 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
 
   const dragX = useMotionValue(0);
   const dragY = useMotionValue(0);
-  const backdropAlpha = useTransform(dragY, [-260, 0, 260], [0.45, 0.95, 0.45]);
+  const backdropAlpha = useTransform(dragY, [-260, 0, 260], [0.48, 0.96, 0.48]);
   const backdropBg = useTransform(backdropAlpha, (a) => `rgba(11, 11, 12, ${a})`);
   const mediaDragScale = useTransform(dragY, [-240, 0, 240], [0.88, 1, 0.88]);
 
@@ -119,8 +120,7 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
 
   useEffect(() => {
     if (!isOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
 
     const onKey = (e) => {
       if (e.key === 'Escape') {
@@ -134,7 +134,7 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
 
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlockScroll();
       window.removeEventListener('keydown', onKey);
     };
   }, [isOpen, hasMultiple, handleClose, handlePrev, handleNext]);
@@ -237,7 +237,7 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
           transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
           style={{ backgroundColor: backdropBg }}
           onClick={handleClose}
-          className="fixed inset-0 z-[70] flex flex-col items-center justify-center px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] backdrop-blur-2xl"
+          className="fixed inset-0 z-[70] flex flex-col items-center justify-center overscroll-contain px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]"
           role="dialog"
           aria-modal="true"
           aria-label="Просмотр фотографии"
@@ -249,7 +249,7 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
             whileTap={{ scale: 0.92 }}
             transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
             aria-label="Закрыть просмотр"
-            className="liquid-glass absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-20 flex h-11 w-11 items-center justify-center rounded-full text-[#F3EFE6]"
+            className="liquid-glass-float absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-20 flex h-11 w-11 items-center justify-center rounded-full text-[#F3EFE6]"
           >
             <X className="h-5 w-5" strokeWidth={1.6} />
           </motion.button>
@@ -343,7 +343,7 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
                 whileTap={{ scale: 0.92 }}
                 transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
                 aria-label="Предыдущее фото"
-                className="liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-[#F3EFE6]"
+                className="liquid-glass-float flex h-11 w-11 items-center justify-center rounded-full text-[#F3EFE6]"
               >
                 <ChevronLeft className="h-5 w-5" strokeWidth={1.6} />
               </motion.button>
@@ -353,7 +353,7 @@ export default function Lightbox({ items, index, onClose, onChangeIndex }) {
                 whileTap={{ scale: 0.92 }}
                 transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
                 aria-label="Следующее фото"
-                className="liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-[#F3EFE6]"
+                className="liquid-glass-float flex h-11 w-11 items-center justify-center rounded-full text-[#F3EFE6]"
               >
                 <ChevronRight className="h-5 w-5" strokeWidth={1.6} />
               </motion.button>

@@ -27,11 +27,6 @@ export default function PinLockScreen({ onUnlock }) {
   useEffect(() => {
     // Заранее начинаем загрузку mp3, чтобы на 4-й цифре старт был мгновенным и плавным
     audioManager.prefetchMusic();
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
   }, []);
 
   const triggerError = useCallback(() => {
@@ -70,10 +65,8 @@ export default function PinLockScreen({ onUnlock }) {
             onUnlock();
           }, 240);
         } else {
-          triggerLightHaptic();
           audioManager.primeOnUserGesture();
-          audioManager.playSfx('tap');
-          setTimeout(() => triggerError(), 80);
+          triggerError();
         }
       } else {
         // На первых цифрах заранее разблокируем AudioContext и запускаем декодирование mp3
@@ -111,15 +104,20 @@ export default function PinLockScreen({ onUnlock }) {
     <motion.div
       key="pin-lock"
       initial={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 1.045 }}
-      transition={{ duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
-      className="fixed inset-0 z-50 mx-auto flex min-h-[100svh] max-w-[430px] flex-col items-center justify-between bg-[#0B0B0C] px-8 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))] will-change-transform"
+      exit={{ opacity: 0, scale: 1.04 }}
+      transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+      className={`fixed inset-0 z-50 mx-auto flex min-h-[100svh] max-w-[430px] flex-col items-center justify-between overflow-y-auto bg-[#0B0B0C] px-8 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(2.5rem,env(safe-area-inset-top))] ${
+        isUnlocking ? 'pointer-events-none' : ''
+      }`}
     >
-      {/* Еле заметное тёплое радиальное свечение */}
+      {/* Еле заметное тёплое радиальное свечение (0 GPU blur-проходов) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-[16%] h-[280px] w-[280px] -translate-x-1/2 rounded-full opacity-100 blur-[90px]"
-        style={{ background: 'radial-gradient(circle, rgba(243,239,230,0.08) 0%, transparent 72%)' }}
+        className="pointer-events-none absolute left-1/2 top-[8%] h-[380px] w-[380px] -translate-x-1/2 rounded-full"
+        style={{
+          background:
+            'radial-gradient(circle, rgba(243,239,230,0.075) 0%, rgba(243,239,230,0.022) 40%, transparent 72%)',
+        }}
       />
 
       {/* Верхняя подсказка о наушниках */}
@@ -207,10 +205,10 @@ export default function PinLockScreen({ onUnlock }) {
       </div>
 
       {/* Нижняя стеклянная клавиатура с 0ms откликом на pointerdown */}
-      <div className="relative z-10 grid w-full max-w-[276px] grid-cols-3 justify-items-center gap-y-4">
+      <div className="relative z-10 grid w-full max-w-[276px] grid-cols-3 justify-items-center gap-y-3.5 sm:gap-y-4">
         {KEYPAD_ROWS.flat().map((key, idx) => {
           if (key === '') {
-            return <div key={`empty-${idx}`} className="h-[72px] w-[72px]" />;
+            return <div key={`empty-${idx}`} className="h-[64px] w-[64px] sm:h-[72px] sm:w-[72px]" />;
           }
 
           const isPressed = pressedKey === key;
@@ -220,7 +218,10 @@ export default function PinLockScreen({ onUnlock }) {
               <motion.button
                 key="delete"
                 type="button"
-                onPointerDown={() => setPressedKey('delete')}
+                onPointerDown={() => {
+                  setPressedKey('delete');
+                  triggerLightHaptic();
+                }}
                 onPointerUp={() => setPressedKey(null)}
                 onPointerCancel={() => setPressedKey(null)}
                 onPointerLeave={() => setPressedKey(null)}
@@ -228,7 +229,7 @@ export default function PinLockScreen({ onUnlock }) {
                 animate={{ scale: isPressed ? 0.91 : 1 }}
                 transition={{ type: 'spring', stiffness: 600, damping: 32 }}
                 aria-label="Удалить последнюю цифру"
-                className="flex h-[72px] w-[72px] items-center justify-center rounded-full text-[#F3EFE6]/70 transition-colors active:text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
+                className="flex h-[64px] w-[64px] items-center justify-center rounded-full text-[#F3EFE6]/70 transition-colors active:text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C] sm:h-[72px] sm:w-[72px]"
               >
                 <Delete className="h-6 w-6" strokeWidth={1.5} />
               </motion.button>
@@ -239,20 +240,26 @@ export default function PinLockScreen({ onUnlock }) {
             <motion.button
               key={key}
               type="button"
-              onPointerDown={() => setPressedKey(key)}
+              onPointerDown={() => {
+                setPressedKey(key);
+                audioManager.primeOnUserGesture();
+                if (digitsRef.current.length < 3) {
+                  triggerLightHaptic();
+                }
+              }}
               onPointerUp={() => setPressedKey(null)}
               onPointerCancel={() => setPressedKey(null)}
               onPointerLeave={() => setPressedKey(null)}
               onClick={() => handleDigit(key)}
               animate={{
-                scale: isPressed ? 0.93 : 1,
+                scale: isPressed ? 0.92 : 1,
                 backgroundColor: isPressed
                   ? 'rgba(243, 239, 230, 0.18)'
-                  : 'rgba(24, 24, 27, 0.65)',
+                  : 'rgba(24, 24, 27, 0.72)',
               }}
               transition={{ type: 'spring', stiffness: 620, damping: 34 }}
               aria-label={`Цифра ${key}`}
-              className="liquid-glass tabular-nums flex h-[72px] w-[72px] select-none items-center justify-center rounded-full text-[28px] font-light text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C]"
+              className="liquid-glass tabular-nums flex h-[64px] w-[64px] select-none items-center justify-center rounded-full text-[26px] font-light text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C] sm:h-[72px] sm:w-[72px] sm:text-[28px]"
             >
               {key}
             </motion.button>

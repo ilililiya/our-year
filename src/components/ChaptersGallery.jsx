@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useAnimationControls, useInView } from 'framer-motion';
-import { ArrowDown, Check, Lock } from 'lucide-react';
+import { ArrowDown, ArrowRight, Check, Layers, LayoutGrid, Lock, Play } from 'lucide-react';
 import { CHAPTERS } from '../data.js';
 import { audioManager } from '../utils/audioManager.js';
 import { triggerLightHaptic, triggerMediumHaptic } from '../utils/haptics.js';
@@ -9,7 +9,163 @@ import PhotoStack from './PhotoStack.jsx';
 
 const ALL_ITEMS_COUNT = CHAPTERS.reduce((sum, ch) => sum + ch.items.length, 0);
 
+function ChapterGridView({
+  chapter,
+  viewedIds,
+  onMarkViewed,
+  onOpenLightbox,
+  allArchiveViewed,
+  nextIncompleteChapter,
+  continuationUnlocked,
+  onGoToChapter,
+  onOpenContinuation,
+}) {
+  const tileRefs = useRef(new Map());
+
+  // Один общий IntersectionObserver автоматически отмечает кадры просмотренными при прокрутке сетки
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const itemId = entry.target.getAttribute('data-item-id');
+            if (itemId) onMarkViewed?.(itemId);
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.35 }
+    );
+
+    tileRefs.current.forEach((el) => {
+      if (el) observer.observe(el);
+    });
+
+    return () => observer.disconnect();
+  }, [chapter.id, onMarkViewed]);
+
+  return (
+    <motion.div
+      key={`grid-${chapter.id}`}
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -8 }}
+      transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+      className="px-4"
+    >
+      <div className="grid grid-cols-2 gap-2.5">
+        {chapter.items.map((item, idx) => {
+          const thumbSrc = item.type === 'video' ? item.poster : item.src;
+          const isViewed = viewedIds.has(item.id);
+
+          return (
+            <motion.button
+              key={item.id}
+              ref={(el) => {
+                if (el) tileRefs.current.set(item.id, el);
+                else tileRefs.current.delete(item.id);
+              }}
+              data-item-id={item.id}
+              type="button"
+              onClick={() => {
+                triggerLightHaptic();
+                audioManager.playSfx('tap');
+                onMarkViewed?.(item.id);
+                onOpenLightbox(chapter.items, idx, true);
+              }}
+              whileTap={{ scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 520, damping: 32 }}
+              className="cv-auto group relative aspect-[4/5] w-full overflow-hidden rounded-[20px] border border-[#F3EFE6]/10 bg-[#141416] text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C]"
+            >
+              <img
+                src={thumbSrc}
+                alt={item.caption || `Кадр ${idx + 1}`}
+                loading="lazy"
+                decoding="async"
+                className="h-full w-full object-cover transition-transform duration-300 group-active:scale-[1.03]"
+              />
+
+              {/* Номер кадра */}
+              <span className="tabular-nums absolute left-2 top-2 rounded-full bg-[#0B0B0C]/65 px-2 py-0.5 text-[10px] tracking-[0.06em] text-[#F3EFE6]/85">
+                {String(idx + 1).padStart(2, '0')}
+              </span>
+
+              {/* Отметка просмотренного */}
+              {isViewed && (
+                <span
+                  aria-hidden="true"
+                  className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-[#0B0B0C]/65 text-[#B85C5C]"
+                >
+                  <Check className="h-3 w-3" strokeWidth={2.4} />
+                </span>
+              )}
+
+              {/* Иконка видео */}
+              {item.type === 'video' && (
+                <span
+                  aria-hidden="true"
+                  className="liquid-glass-float absolute inset-0 m-auto flex h-11 w-11 items-center justify-center rounded-full text-[#F3EFE6]"
+                >
+                  <Play className="ml-0.5 h-4 w-4" fill="currentColor" strokeWidth={1.6} />
+                </span>
+              )}
+
+              {/* Подпись внизу карточки (если есть) */}
+              {item.caption && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0B0B0C]/90 via-[#0B0B0C]/55 to-transparent px-2.5 pb-2.5 pt-7">
+                  <div className="flex items-center gap-1.5">
+                    <OutlineHeart className="h-3 w-3 shrink-0 text-[#B85C5C]" />
+                    <p className="truncate text-[11.5px] leading-tight text-[#F3EFE6]/95">
+                      {item.caption}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </motion.button>
+          );
+        })}
+      </div>
+
+      {/* Удобная кнопка перехода дальше прямо внизу сетки */}
+      <div className="mt-6 flex justify-center">
+        {allArchiveViewed ? (
+          <motion.button
+            type="button"
+            onClick={() => {
+              triggerMediumHaptic();
+              onOpenContinuation(false);
+            }}
+            whileTap={{ scale: 0.96 }}
+            transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
+            className="liquid-glass-accent inline-flex min-h-[48px] items-center gap-2 rounded-full px-6 py-2.5 text-[14px] font-medium text-[#F3EFE6]"
+          >
+            <span>{continuationUnlocked ? 'К любимому кружочку' : 'Открыть продолжение'}</span>
+            <ArrowDown className="h-4 w-4 text-[#B85C5C]" strokeWidth={1.8} />
+          </motion.button>
+        ) : nextIncompleteChapter ? (
+          <motion.button
+            type="button"
+            onClick={() => {
+              triggerMediumHaptic();
+              onGoToChapter(nextIncompleteChapter.idx);
+            }}
+            whileTap={{ scale: 0.96 }}
+            transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
+            className="liquid-glass-accent inline-flex min-h-[46px] items-center gap-2 rounded-full px-6 py-2.5 text-[14px] font-medium text-[#F3EFE6]"
+          >
+            <span>Дальше · {nextIncompleteChapter.tabLabel}</span>
+            <ArrowRight className="h-4 w-4 text-[#B85C5C]" strokeWidth={1.8} />
+          </motion.button>
+        ) : null}
+      </div>
+    </motion.div>
+  );
+}
+
 export default function ChaptersGallery({
+  viewedIds,
+  onMarkViewed,
   onOpenLightbox,
   archiveCompleted,
   onArchiveCompleteChange,
@@ -17,42 +173,29 @@ export default function ChaptersGallery({
   onUnlockContinuation,
 }) {
   const [activeChapterIdx, setActiveChapterIdx] = useState(0);
+  const [viewMode, setViewMode] = useState('stack'); // 'stack' | 'grid'
   const [cardIndices, setCardIndices] = useState(() => CHAPTERS.map(() => 0));
   const [finishedMap, setFinishedMap] = useState(() => CHAPTERS.map(() => false));
   const [hasSwipedOnce, setHasSwipedOnce] = useState(false);
-  const [viewedIds, setViewedIds] = useState(() => new Set());
 
-  const tabsContainerRef = useRef(null);
-  const tabRefs = useRef([]);
-  const stackAreaRef = useRef(null);
+  const stageRef = useRef(null);
   const lockShakeControls = useAnimationControls();
 
-  const isStackInView = useInView(stackAreaRef, { once: true, amount: 0.2 });
+  const isStageInView = useInView(stageRef, { once: true, amount: 0.15 });
 
   const activeChapter = CHAPTERS[activeChapterIdx];
   const currentCardIdx = cardIndices[activeChapterIdx] || 0;
   const isCurrentFinished = finishedMap[activeChapterIdx] || false;
 
-  const markItemViewed = useCallback((itemId) => {
-    if (!itemId) return;
-    setViewedIds((prev) => {
-      if (prev.has(itemId)) return prev;
-      const next = new Set(prev);
-      next.add(itemId);
-      return next;
-    });
-  }, []);
-
-  // Отмечаем текущий открытый кадр просмотренным, как только архив появился на экране
+  // Отмечаем открытый кадр просмотренным при появлении архива на экране
   useEffect(() => {
-    if (!isStackInView || isCurrentFinished) return;
+    if (!isStageInView || viewMode !== 'stack' || isCurrentFinished) return;
     const item = activeChapter.items[currentCardIdx];
     if (item?.id) {
-      markItemViewed(item.id);
+      onMarkViewed?.(item.id);
     }
-  }, [isStackInView, isCurrentFinished, activeChapter, currentCardIdx, markItemViewed]);
+  }, [isStageInView, viewMode, isCurrentFinished, activeChapter, currentCardIdx, onMarkViewed]);
 
-  // Точная статистика по каждой главе и по всему архиву
   const chapterStats = useMemo(
     () =>
       CHAPTERS.map((ch, idx) => {
@@ -65,14 +208,17 @@ export default function ChaptersGallery({
             firstUnviewedIdx = itemIdx;
           }
         });
+        const cover = ch.items[0];
         return {
           idx,
           id: ch.id,
           tabLabel: ch.tabLabel,
           title: ch.title,
+          coverSrc: cover?.type === 'video' ? cover.poster : cover?.src,
           viewedCount,
           total: ch.items.length,
           complete: viewedCount === ch.items.length,
+          ratio: ch.items.length > 0 ? viewedCount / ch.items.length : 0,
           firstUnviewedIdx: firstUnviewedIdx === -1 ? 0 : firstUnviewedIdx,
         };
       }),
@@ -89,7 +235,6 @@ export default function ChaptersGallery({
 
   const currentChapterStat = chapterStats[activeChapterIdx];
 
-  // Следующая непросмотренная глава: сначала ищем после текущей, затем сначала списка
   const nextIncompleteChapter = useMemo(() => {
     for (let i = activeChapterIdx + 1; i < chapterStats.length; i += 1) {
       if (!chapterStats[i].complete) return chapterStats[i];
@@ -100,7 +245,6 @@ export default function ChaptersGallery({
     return null;
   }, [activeChapterIdx, chapterStats]);
 
-  // Предзагрузка первых 2 кадров следующей главы для мгновенного переключения
   const preloadNextChapterItems = useMemo(() => {
     const targetIdx = nextIncompleteChapter
       ? nextIncompleteChapter.idx
@@ -113,27 +257,15 @@ export default function ChaptersGallery({
     return targetChapter.items.slice(startIdx, startIdx + 2);
   }, [activeChapterIdx, nextIncompleteChapter]);
 
-  // Синхронизируем статус полного просмотра архива с App.jsx
   useEffect(() => {
     if (archiveCompleted !== allArchiveViewed) {
       onArchiveCompleteChange?.(allArchiveViewed);
     }
   }, [archiveCompleted, allArchiveViewed, onArchiveCompleteChange]);
 
-  useEffect(() => {
-    const activeBtn = tabRefs.current[activeChapterIdx];
-    const container = tabsContainerRef.current;
-    if (!activeBtn || !container) return;
-
-    const btnLeft = activeBtn.offsetLeft;
-    const btnWidth = activeBtn.offsetWidth;
-    const targetScroll = btnLeft - container.clientWidth / 2 + btnWidth / 2;
-    container.scrollTo({ left: targetScroll, behavior: 'smooth' });
-  }, [activeChapterIdx]);
-
   const handleSelectChapter = useCallback(
     (idx, options = {}) => {
-      const { jumpToFirstUnviewed = false, scrollToStack = false } = options;
+      const { jumpToFirstUnviewed = false, scrollToStage = false } = options;
       const stat = chapterStats[idx];
 
       if (idx !== activeChapterIdx) {
@@ -159,14 +291,21 @@ export default function ChaptersGallery({
         return copy;
       });
 
-      if (scrollToStack) {
+      if (scrollToStage) {
         requestAnimationFrame(() => {
-          stackAreaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          stageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
       }
     },
     [activeChapterIdx, chapterStats]
   );
+
+  const handleChangeViewMode = (mode) => {
+    if (mode === viewMode) return;
+    triggerLightHaptic();
+    audioManager.playSfx('tap');
+    setViewMode(mode);
+  };
 
   const handleChangeCardIndex = useCallback(
     (nextIdx) => {
@@ -202,7 +341,7 @@ export default function ChaptersGallery({
     audioManager.playSfx('tap');
     lockShakeControls.start({
       x: [0, -7, 7, -4, 4, 0],
-      transition: { duration: 0.36, ease: [0.36, 0.07, 0.19, 0.97] },
+      transition: { duration: 0.34, ease: [0.36, 0.07, 0.19, 0.97] },
     });
     const targetChapter = currentChapterStat.complete
       ? nextIncompleteChapter
@@ -210,7 +349,7 @@ export default function ChaptersGallery({
     if (targetChapter) {
       handleSelectChapter(targetChapter.idx, {
         jumpToFirstUnviewed: true,
-        scrollToStack: true,
+        scrollToStage: true,
       });
     }
   };
@@ -218,133 +357,287 @@ export default function ChaptersGallery({
   const progressRatio = Math.min(1, viewedIds.size / ALL_ITEMS_COUNT);
 
   return (
-    <section className="relative overflow-hidden pt-2">
-      {/* Фоновый водяной знак «26» */}
+    <section className="relative overflow-x-clip pt-2">
       <Watermark26 className="absolute -left-3 top-0 text-[138px]" />
 
-      {/* Заголовок раздела */}
+      {/* Заголовок раздела + общий прогресс архива */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.3 }}
-        transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
         className="relative z-10 mb-5 px-4"
       >
-        <div className="flex items-center gap-2">
-          <p className="text-[12px] uppercase tracking-[0.2em] text-[#8C877E]">Архив</p>
-          <OutlineHeart className="h-3 w-3 text-[#B85C5C]/75" />
+        <div className="flex items-end justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <p className="text-[11px] uppercase tracking-[0.22em] text-[#8C877E]">
+                Архив · {CHAPTERS.length} глав
+              </p>
+              <OutlineHeart className="h-3 w-3 text-[#B85C5C]/75" />
+            </div>
+            <h2 className="mt-1 font-serif text-[34px] font-light leading-none tracking-[-0.015em] text-[#F3EFE6]">
+              Наши главы
+            </h2>
+          </div>
+
+          <div className="tabular-nums liquid-glass-subtle inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] text-[#F3EFE6]/85">
+            <span>{viewedIds.size}</span>
+            <span className="text-[#8C877E]">/</span>
+            <span className="text-[#8C877E]">{ALL_ITEMS_COUNT}</span>
+          </div>
         </div>
-        <h2 className="mt-1 font-serif text-[34px] font-light leading-tight tracking-[-0.015em] text-[#F3EFE6]">
-          Наши главы
-        </h2>
+
+        {/* Тонкая полоса общего прогресса на GPU (scaleX) */}
+        <div className="mt-3.5 h-[3px] w-full overflow-hidden rounded-full bg-[#F3EFE6]/10">
+          <motion.div
+            initial={false}
+            animate={{ scaleX: progressRatio }}
+            transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+            style={{ transformOrigin: 'left center' }}
+            className="h-full w-full rounded-full bg-gradient-to-r from-[#B85C5C] to-[#F3EFE6]/85"
+          />
+        </div>
       </motion.div>
 
-      {/* Горизонтальная полоса стеклянных капсул-табов с отметками просмотра */}
+      {/* Переработанное Bento-меню глав: все 5 глав видны сразу с обложками и прогрессом */}
       <div
-        ref={tabsContainerRef}
-        className="no-scrollbar relative z-10 flex gap-2 overflow-x-auto px-4 pb-2"
+        className="relative z-10 grid grid-cols-2 gap-2 px-4"
         role="tablist"
         aria-label="Главы нашего года"
       >
-        {CHAPTERS.map((chapter, idx) => {
+        {chapterStats.map((stat, idx) => {
           const isActive = idx === activeChapterIdx;
-          const isComplete = chapterStats[idx].complete;
+          const isFeaturedWide = idx === chapterStats.length - 1;
+          const [numPart, ...nameParts] = stat.tabLabel.split(' · ');
+          const chapterName = nameParts.join(' · ') || stat.tabLabel;
+
           return (
-            <button
-              key={chapter.id}
-              ref={(el) => {
-                tabRefs.current[idx] = el;
-              }}
+            <motion.button
+              key={stat.id}
               type="button"
               role="tab"
               aria-selected={isActive}
               onClick={() => handleSelectChapter(idx)}
-              className={`relative shrink-0 rounded-full px-4 py-2.5 text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C] ${
-                isActive ? 'text-[#F3EFE6]' : 'text-[#8C877E] hover:text-[#F3EFE6]/80'
+              whileTap={{ scale: 0.97 }}
+              transition={{ type: 'spring', stiffness: 520, damping: 32 }}
+              className={`relative flex items-center gap-2.5 overflow-hidden rounded-[18px] p-2.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C] ${
+                isFeaturedWide ? 'col-span-2' : 'col-span-1'
               }`}
             >
-              {isActive && (
+              {/* Фон и 120 FPS пружинная подсветка активной главы */}
+              {isActive ? (
                 <motion.span
-                  layoutId="activeChapterTab"
-                  transition={{ type: 'spring', bounce: 0.14, duration: 0.38 }}
-                  className="liquid-glass-accent absolute inset-0 rounded-full"
+                  layoutId="activeChapterCard"
+                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                  className="liquid-glass-accent absolute inset-0 rounded-[18px]"
                   aria-hidden="true"
                 />
-              )}
-              {!isActive && (
+              ) : (
                 <span
-                  className="liquid-glass-subtle absolute inset-0 rounded-full opacity-75"
+                  className="liquid-glass-subtle absolute inset-0 rounded-[18px]"
                   aria-hidden="true"
                 />
               )}
-              <span className="relative z-10 inline-flex items-center gap-1.5 whitespace-nowrap">
-                <span>{chapter.tabLabel}</span>
-                {isComplete && (
-                  <motion.span
-                    initial={{ scale: 0, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{ type: 'spring', bounce: 0.25, duration: 0.32 }}
-                    className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#B85C5C]/25 text-[#F3EFE6]"
-                    aria-label="Глава просмотрена"
-                  >
-                    <Check className="h-2.5 w-2.5 text-[#B85C5C]" strokeWidth={2.4} />
-                  </motion.span>
+
+              {/* Обложка главы */}
+              <div
+                className={`relative z-10 h-10 w-10 shrink-0 overflow-hidden rounded-[12px] border bg-[#141416] ${
+                  isActive ? 'border-[#B85C5C]/60' : 'border-[#F3EFE6]/12'
+                }`}
+              >
+                <img
+                  src={stat.coverSrc}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  className="h-full w-full object-cover"
+                />
+              </div>
+
+              {/* Название и счётчик кадров */}
+              <div className="relative z-10 min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="tabular-nums text-[10px] uppercase tracking-[0.14em] text-[#8C877E]">
+                    {numPart}
+                  </span>
+                  {stat.complete ? (
+                    <span
+                      className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#B85C5C]/25 text-[#B85C5C]"
+                      aria-label="Глава просмотрена"
+                    >
+                      <Check className="h-2.5 w-2.5" strokeWidth={2.5} />
+                    </span>
+                  ) : (
+                    <span className="tabular-nums text-[10.5px] text-[#8C877E]">
+                      {stat.viewedCount}/{stat.total}
+                    </span>
+                  )}
+                </div>
+                <p
+                  className={`mt-0.5 truncate text-[13.5px] font-medium leading-tight ${
+                    isActive ? 'text-[#F3EFE6]' : 'text-[#F3EFE6]/78'
+                  }`}
+                >
+                  {chapterName}
+                </p>
+                {isFeaturedWide && (
+                  <p className="mt-0.5 text-[11px] text-[#8C877E]">
+                    {stat.total} кадров — самая любимая коллекция
+                  </p>
                 )}
+              </div>
+
+              {/* Тонкая полоса прогресса внизу карточки главы */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-2.5 bottom-0 h-[2px] overflow-hidden rounded-full bg-[#F3EFE6]/[0.07]"
+              >
+                <motion.span
+                  initial={false}
+                  animate={{ scaleX: stat.ratio }}
+                  transition={{ type: 'spring', stiffness: 340, damping: 32 }}
+                  style={{ transformOrigin: 'left center' }}
+                  className={`block h-full w-full rounded-full ${
+                    stat.complete ? 'bg-[#B85C5C]' : 'bg-[#F3EFE6]/55'
+                  }`}
+                />
               </span>
-            </button>
+            </motion.button>
           );
         })}
       </div>
 
-      {/* Полное название выбранной главы */}
-      <div className="relative z-10 mb-7 mt-5 min-h-[56px] px-4 text-center">
-        <AnimatePresence mode="wait">
-          <motion.p
-            key={activeChapter.id}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="font-serif text-[23px] font-light italic leading-[1.25] text-[#F3EFE6]/95"
+      {/* Сцена активной главы: описание + iOS переключатель «Стопка / Сетка» */}
+      <div ref={stageRef} className="relative z-10 mt-6 scroll-mt-14">
+        <div className="mb-4 px-4 text-center">
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={activeChapter.id}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="font-serif text-[22px] font-light italic leading-[1.26] text-[#F3EFE6]/95"
+            >
+              {activeChapter.title}
+            </motion.p>
+          </AnimatePresence>
+        </div>
+
+        {/* Строка управления режимом просмотра */}
+        <div className="mb-5 flex items-center justify-between gap-3 px-4">
+          <p className="tabular-nums text-[12px] text-[#8C877E]">
+            {activeChapter.tabLabel} ·{' '}
+            <span className="text-[#F3EFE6]/80">
+              {currentChapterStat.viewedCount} из {currentChapterStat.total}
+            </span>
+          </p>
+
+          {/* iOS Segmented Control: Стопка / Сетка */}
+          <div
+            className="liquid-glass-subtle relative inline-flex rounded-full p-1"
+            role="group"
+            aria-label="Режим просмотра фотографий"
           >
-            {activeChapter.title}
-          </motion.p>
+            {[
+              { id: 'stack', label: 'Стопка', Icon: Layers },
+              { id: 'grid', label: 'Сетка', Icon: LayoutGrid },
+            ].map(({ id, label, Icon }) => {
+              const selected = viewMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => handleChangeViewMode(id)}
+                  aria-pressed={selected}
+                  className={`relative inline-flex min-h-[32px] cursor-pointer items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#B85C5C] ${
+                    selected ? 'text-[#F3EFE6]' : 'text-[#8C877E] hover:text-[#F3EFE6]/80'
+                  }`}
+                >
+                  {selected && (
+                    <motion.span
+                      layoutId="chapterViewModePill"
+                      transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                      className="liquid-glass-accent absolute inset-0 rounded-full"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <Icon className="relative z-10 h-3.5 w-3.5" strokeWidth={1.7} />
+                  <span className="relative z-10">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Основной просмотр: 120 FPS Стопка или Apple Photos Сетка */}
+        <AnimatePresence mode="wait">
+          {viewMode === 'stack' ? (
+            <motion.div
+              key={`stack-wrap-${activeChapter.id}`}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="px-4"
+            >
+              <PhotoStack
+                key={activeChapter.id}
+                items={activeChapter.items}
+                viewedIds={viewedIds}
+                preloadItems={preloadNextChapterItems}
+                chapterNumber={activeChapterIdx + 1}
+                totalChapters={CHAPTERS.length}
+                currentIndex={currentCardIdx}
+                isFinished={isCurrentFinished}
+                isCurrentChapterComplete={currentChapterStat.complete}
+                allArchiveViewed={allArchiveViewed}
+                nextIncompleteChapter={nextIncompleteChapter}
+                continuationUnlocked={continuationUnlocked}
+                onChangeIndex={handleChangeCardIndex}
+                onSetFinished={handleSetFinished}
+                onMarkViewed={onMarkViewed}
+                onOpenLightbox={(idx) => onOpenLightbox(activeChapter.items, idx, true)}
+                onGoToChapter={(targetIdx) =>
+                  handleSelectChapter(targetIdx, {
+                    jumpToFirstUnviewed: true,
+                    scrollToStage: true,
+                  })
+                }
+                onOpenContinuation={handleOpenNextSection}
+                showSwipeHint={
+                  !hasSwipedOnce &&
+                  activeChapterIdx === 0 &&
+                  currentCardIdx === 0 &&
+                  !isCurrentFinished
+                }
+                onFirstSwipe={() => setHasSwipedOnce(true)}
+              />
+            </motion.div>
+          ) : (
+            <ChapterGridView
+              key={`grid-wrap-${activeChapter.id}`}
+              chapter={activeChapter}
+              viewedIds={viewedIds}
+              onMarkViewed={onMarkViewed}
+              onOpenLightbox={onOpenLightbox}
+              allArchiveViewed={allArchiveViewed}
+              nextIncompleteChapter={nextIncompleteChapter}
+              continuationUnlocked={continuationUnlocked}
+              onGoToChapter={(targetIdx) =>
+                handleSelectChapter(targetIdx, {
+                  jumpToFirstUnviewed: true,
+                  scrollToStage: true,
+                })
+              }
+              onOpenContinuation={handleOpenNextSection}
+            />
+          )}
         </AnimatePresence>
       </div>
 
-      {/* Интерактивная стопка карточек */}
-      <div ref={stackAreaRef} className="relative z-10 scroll-mt-10 px-4">
-        <PhotoStack
-          key={activeChapter.id}
-          items={activeChapter.items}
-          preloadItems={preloadNextChapterItems}
-          chapterNumber={activeChapterIdx + 1}
-          totalChapters={CHAPTERS.length}
-          currentIndex={currentCardIdx}
-          isFinished={isCurrentFinished}
-          isCurrentChapterComplete={currentChapterStat.complete}
-          allArchiveViewed={allArchiveViewed}
-          nextIncompleteChapter={nextIncompleteChapter}
-          continuationUnlocked={continuationUnlocked}
-          onChangeIndex={handleChangeCardIndex}
-          onSetFinished={handleSetFinished}
-          onMarkViewed={markItemViewed}
-          onOpenLightbox={(idx) => onOpenLightbox(activeChapter.items, idx)}
-          onGoToChapter={(targetIdx) =>
-            handleSelectChapter(targetIdx, {
-              jumpToFirstUnviewed: true,
-              scrollToStack: false,
-            })
-          }
-          onOpenContinuation={handleOpenNextSection}
-          showSwipeHint={
-            !hasSwipedOnce && activeChapterIdx === 0 && currentCardIdx === 0 && !isCurrentFinished
-          }
-          onFirstSwipe={() => setHasSwipedOnce(true)}
-        />
-      </div>
-
-      {/* Строгий стоп-блок: продолжение закрыто, пока не просмотрены все 59 кадров во всех 5 главах */}
+      {/* Стоп-блок продолжения */}
       <AnimatePresence mode="wait">
         {!continuationUnlocked && (
           <motion.div
@@ -352,7 +645,7 @@ export default function ChaptersGallery({
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
             className="relative z-10 mt-10 px-4 pb-16"
           >
             {allArchiveViewed ? (
@@ -360,7 +653,7 @@ export default function ChaptersGallery({
                 key="archive-unlocked-cta"
                 initial={{ opacity: 0, scale: 0.95, y: 8 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
                 className="flex flex-col items-center text-center"
               >
                 <div className="mb-3 inline-flex items-center gap-1.5 text-[12px] uppercase tracking-[0.18em] text-[#B85C5C]">
@@ -369,16 +662,16 @@ export default function ChaptersGallery({
                 </div>
                 <motion.button
                   type="button"
-                  onClick={handleOpenNextSection}
+                  onClick={() => handleOpenNextSection(false)}
                   whileTap={{ scale: 0.96 }}
-                  transition={{ type: 'spring', bounce: 0, duration: 0.18 }}
+                  transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
                   className="liquid-glass-accent inline-flex min-h-[52px] items-center gap-2.5 rounded-full px-7 py-3 text-[15px] font-medium text-[#F3EFE6] shadow-[0_14px_38px_rgba(184,92,92,0.18)]"
                 >
                   <span>Открыть продолжение</span>
                   <ArrowDown className="h-4 w-4 text-[#B85C5C]" strokeWidth={1.8} />
                 </motion.button>
                 <p className="mt-3 text-[12px] text-[#8C877E]">
-                  Дальше — любимый кружочек, письмо и секретный бонус
+                  Дальше — любимый кружочек, письмо, послания и секретный бонус
                 </p>
               </motion.div>
             ) : (
@@ -396,11 +689,10 @@ export default function ChaptersGallery({
                     <Lock className="h-4 w-4" strokeWidth={1.6} />
                   </span>
                   <p className="mt-3.5 text-[14px] leading-[1.45] text-[#F3EFE6]/90">
-                    Посмотри все фото и видео в архиве — дальше откроется продолжение
+                    Посмотри все фото и видео в главах — дальше откроется продолжение
                   </p>
                 </button>
 
-                {/* Плавная шкала прогресса просмотра архива */}
                 <div className="mt-4 w-full max-w-[260px]">
                   <div className="h-[4px] w-full overflow-hidden rounded-full bg-[#F3EFE6]/10">
                     <motion.div
@@ -417,47 +709,10 @@ export default function ChaptersGallery({
                   </p>
                 </div>
 
-                {/* Интерактивные мини-пилюли по главам для быстрого возврата к непросмотренным */}
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
-                  {chapterStats.map((stat) => {
-                    const num = String(stat.idx + 1).padStart(2, '0');
-                    return (
-                      <motion.button
-                        key={stat.id}
-                        type="button"
-                        whileTap={{ scale: 0.94 }}
-                        transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
-                        onClick={() =>
-                          handleSelectChapter(stat.idx, {
-                            jumpToFirstUnviewed: !stat.complete,
-                            scrollToStack: true,
-                          })
-                        }
-                        className={`tabular-nums inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
-                          stat.complete
-                            ? 'border-[#B85C5C]/35 bg-[#B85C5C]/15 text-[#F3EFE6]/90'
-                            : stat.idx === activeChapterIdx
-                              ? 'border-[#F3EFE6]/25 bg-[#F3EFE6]/10 text-[#F3EFE6]'
-                              : 'border-[#F3EFE6]/10 bg-[#0B0B0C]/45 text-[#8C877E] hover:text-[#F3EFE6]/80'
-                        }`}
-                      >
-                        <span>{num}</span>
-                        {stat.complete ? (
-                          <Check className="h-3 w-3 text-[#B85C5C]" strokeWidth={2.4} />
-                        ) : (
-                          <span className="opacity-75">
-                            {stat.viewedCount}/{stat.total}
-                          </span>
-                        )}
-                      </motion.button>
-                    );
-                  })}
-                </div>
-
                 <button
                   type="button"
                   onClick={() => handleOpenNextSection(true)}
-                  className="mt-5 min-h-[36px] px-3 text-[12px] text-[#8C877E]/80 underline decoration-[#8C877E]/35 underline-offset-4 transition-colors hover:text-[#F3EFE6]/80"
+                  className="mt-5 min-h-[38px] px-3 text-[12px] text-[#8C877E]/85 underline decoration-[#8C877E]/35 underline-offset-4 transition-colors hover:text-[#F3EFE6]/85"
                 >
                   Уже смотрела — открыть дальше
                 </button>

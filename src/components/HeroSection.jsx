@@ -79,7 +79,7 @@ const LiveTimer = memo(function LiveTimer({ prefersReduced }) {
         {timeCells.map((cell) => (
           <div
             key={cell.id}
-            className="liquid-glass flex flex-col items-center justify-center rounded-2xl px-1.5 py-3 text-center"
+            className="liquid-glass-float flex flex-col items-center justify-center rounded-2xl px-1.5 py-3 text-center"
           >
             <div className="relative flex h-[24px] w-full items-center justify-center overflow-hidden">
               {prefersReduced ? (
@@ -147,11 +147,14 @@ export default function HeroSection() {
       ref={containerRef}
       className="relative flex min-h-[100svh] w-full flex-col justify-end overflow-hidden bg-[#0B0B0C]"
     >
-      {/* Мягкое студийное свечение за силуэтом */}
+      {/* Мягкое студийное свечение за силуэтом (0 GPU blur-проходов) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-[22%] h-[420px] w-[360px] -translate-x-1/2 rounded-full blur-[90px]"
-        style={{ background: 'radial-gradient(circle, rgba(243,239,230,0.085) 0%, transparent 72%)' }}
+        className="pointer-events-none absolute left-1/2 top-[12%] h-[520px] w-[420px] -translate-x-1/2 rounded-full"
+        style={{
+          background:
+            'radial-gradient(circle, rgba(243,239,230,0.08) 0%, rgba(243,239,230,0.025) 42%, transparent 72%)',
+        }}
       />
 
       {/* Задний слой (z-10): дата и крупный заголовок «НАШ ГОД» */}

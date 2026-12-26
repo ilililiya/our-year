@@ -9,13 +9,19 @@ import {
   triggerScratchHaptic,
 } from '../utils/haptics.js';
 
+const GRID_COLS = 16;
+const GRID_ROWS = 10;
+const GRID_TOTAL = GRID_COLS * GRID_ROWS;
+
 export default function ScratchCoupon() {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
+  const sizeRef = useRef({ width: 340, height: 272 });
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef(null);
   const lastMidRef = useRef(null);
-  const strokeCountRef = useRef(0);
+  const clearedGridRef = useRef(new Uint8Array(GRID_TOTAL));
+  const clearedCountRef = useRef(0);
   const [revealed, setRevealed] = useState(false);
 
   const paintCover = useCallback(() => {
@@ -24,6 +30,11 @@ export default function ScratchCoupon() {
     if (!canvas || !container) return;
 
     const rect = container.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    sizeRef.current = { width: rect.width, height: rect.height };
+    clearedGridRef.current.fill(0);
+    clearedCountRef.current = 0;
+
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.max(1, Math.floor(rect.width * dpr));
     canvas.height = Math.max(1, Math.floor(rect.height * dpr));
@@ -76,26 +87,46 @@ export default function ScratchCoupon() {
     return () => observer.disconnect();
   }, [paintCover, revealed]);
 
-  const checkProgress = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || revealed) return;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
+  // O(1) учёт стёртой площади в памяти без синхронных getImageData (0 тормозов на Android GPU!)
+  const markGridArea = useCallback(
+    (x, y) => {
+      if (revealed) return;
+      const { width, height } = sizeRef.current;
+      if (width <= 0 || height <= 0) return;
 
-    const { width, height } = canvas;
-    const img = ctx.getImageData(0, 0, width, height).data;
-    let cleared = 0;
-    let total = 0;
-    for (let i = 3; i < img.length; i += 64) {
-      total++;
-      if (img[i] < 120) cleared++;
-    }
-    if (total > 0 && cleared / total > 0.48) {
-      setRevealed(true);
-      audioManager.playSfx('reveal');
-      triggerRevealHaptic();
-    }
-  }, [revealed]);
+      const brushR = 24;
+      const cellW = width / GRID_COLS;
+      const cellH = height / GRID_ROWS;
+      const minC = Math.max(0, Math.floor((x - brushR) / cellW));
+      const maxC = Math.min(GRID_COLS - 1, Math.floor((x + brushR) / cellW));
+      const minR = Math.max(0, Math.floor((y - brushR) / cellH));
+      const maxR = Math.min(GRID_ROWS - 1, Math.floor((y + brushR) / cellH));
+
+      const grid = clearedGridRef.current;
+      const rSq = brushR * brushR;
+      for (let r = minR; r <= maxR; r += 1) {
+        const cy = (r + 0.5) * cellH;
+        const dy = cy - y;
+        for (let c = minC; c <= maxC; c += 1) {
+          const idx = r * GRID_COLS + c;
+          if (grid[idx]) continue;
+          const cx = (c + 0.5) * cellW;
+          const dx = cx - x;
+          if (dx * dx + dy * dy <= rSq) {
+            grid[idx] = 1;
+            clearedCountRef.current += 1;
+          }
+        }
+      }
+
+      if (clearedCountRef.current / GRID_TOTAL >= 0.46) {
+        setRevealed(true);
+        audioManager.playSfx('reveal');
+        triggerRevealHaptic();
+      }
+    },
+    [revealed]
+  );
 
   const scratchPoint = (ctx, x, y) => {
     ctx.globalCompositeOperation = 'destination-out';
@@ -113,6 +144,7 @@ export default function ScratchCoupon() {
       ctx.quadraticCurveTo(prev.x, prev.y, mid.x, mid.y);
       ctx.stroke();
 
+      markGridArea(mid.x, mid.y);
       lastMidRef.current = mid;
     } else {
       ctx.beginPath();
@@ -121,6 +153,7 @@ export default function ScratchCoupon() {
       lastMidRef.current = { x, y };
     }
 
+    markGridArea(x, y);
     lastPointRef.current = { x, y };
   };
 
@@ -156,10 +189,6 @@ export default function ScratchCoupon() {
     }
 
     triggerScratchHaptic();
-    strokeCountRef.current += 1;
-    if (strokeCountRef.current % 6 === 0) {
-      checkProgress();
-    }
   };
 
   const handlePointerEnd = () => {
@@ -167,7 +196,6 @@ export default function ScratchCoupon() {
     isDrawingRef.current = false;
     lastPointRef.current = null;
     lastMidRef.current = null;
-    checkProgress();
   };
 
   const cleanUsername = (COUPON.telegramUsername || CONFIG.telegramUsername || '')

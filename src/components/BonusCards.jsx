@@ -9,24 +9,47 @@ import { SectionDivider } from './Accents.jsx';
 export default function BonusCards({ onOpenDogLightbox }) {
   const videoRef = useRef(null);
   const progressBarRef = useRef(null);
+  const progressFillRef = useRef(null);
   const flashTimerRef = useRef(null);
   const isScrubbingRef = useRef(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [flashIcon, setFlashIcon] = useState(null);
 
   const videoItem = BONUS_ITEMS[0];
   const dogItem = BONUS_ITEMS[1];
+
+  const setBarScale = (ratio) => {
+    if (progressFillRef.current) {
+      progressFillRef.current.style.transform = `scaleX(${Math.max(0, Math.min(1, ratio))})`;
+    }
+  };
 
   useEffect(() => {
     const vid = videoRef.current;
     return () => {
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
       if (vid && !vid.paused) {
+        vid.pause();
         audioManager.onVideoStop(vid);
       }
     };
+  }, []);
+
+  // Автопауза бонусного видео при уходе за пределы экрана
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0]?.isIntersecting && !vid.paused) {
+          vid.pause();
+        }
+      },
+      { threshold: 0.05 }
+    );
+    observer.observe(vid);
+    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
@@ -35,7 +58,7 @@ export default function BonusCards({ onOpenDogLightbox }) {
     const tick = () => {
       const vid = videoRef.current;
       if (vid && vid.duration && !isScrubbingRef.current) {
-        setProgress(Math.min(1, vid.currentTime / vid.duration));
+        setBarScale(vid.currentTime / vid.duration);
       }
       rafId = requestAnimationFrame(tick);
     };
@@ -76,13 +99,14 @@ export default function BonusCards({ onOpenDogLightbox }) {
     const rect = bar.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     vid.currentTime = ratio * vid.duration;
-    setProgress(ratio);
+    setBarScale(ratio);
   };
 
   const handleSeekPointerDown = (e) => {
     e.stopPropagation();
     isScrubbingRef.current = true;
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    triggerLightHaptic();
     seekByClientX(e.clientX);
   };
 
@@ -152,7 +176,7 @@ export default function BonusCards({ onOpenDogLightbox }) {
               }}
               onEnded={(e) => {
                 setIsPlaying(false);
-                setProgress(0);
+                setBarScale(0);
                 audioManager.onVideoStop(e.currentTarget);
               }}
               className="aspect-[9/14] w-full object-cover"
@@ -164,7 +188,7 @@ export default function BonusCards({ onOpenDogLightbox }) {
                 isPlaying ? 'opacity-0' : 'opacity-100'
               }`}
             >
-              <span className="liquid-glass flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
+              <span className="liquid-glass-float flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
                 <Play className="ml-0.5 h-6 w-6" strokeWidth={1.6} />
               </span>
             </div>
@@ -180,7 +204,7 @@ export default function BonusCards({ onOpenDogLightbox }) {
                   transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
                   className="pointer-events-none absolute inset-0 flex items-center justify-center"
                 >
-                  <span className="liquid-glass flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
+                  <span className="liquid-glass-float flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
                     {flashIcon === 'pause' ? (
                       <Pause className="h-5 w-5" strokeWidth={1.6} />
                     ) : (
@@ -203,14 +227,15 @@ export default function BonusCards({ onOpenDogLightbox }) {
               aria-label="Прогресс видео"
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={Math.round(progress * 100)}
+              aria-valuenow={0}
               style={{ touchAction: 'none' }}
               className="absolute inset-x-0 bottom-0 z-20 cursor-pointer px-3.5 pb-3 pt-6"
             >
               <div className="h-[3px] w-full overflow-hidden rounded-full bg-[#F3EFE6]/25">
                 <div
-                  className="h-full rounded-full bg-[#F3EFE6]"
-                  style={{ width: `${progress * 100}%` }}
+                  ref={progressFillRef}
+                  className="h-full w-full origin-left rounded-full bg-[#F3EFE6]"
+                  style={{ transform: 'scaleX(0)' }}
                 />
               </div>
             </div>

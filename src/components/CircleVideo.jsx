@@ -14,29 +14,53 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 export default function CircleVideo() {
   const prefersReduced = useReducedMotion();
   const videoRef = useRef(null);
+  const ringCircleRef = useRef(null);
   const flashTimerRef = useRef(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [flashIcon, setFlashIcon] = useState(null);
+
+  const setRingProgress = (ratio) => {
+    if (ringCircleRef.current) {
+      const clamped = Math.max(0, Math.min(1, ratio));
+      ringCircleRef.current.style.strokeDashoffset = String(CIRCUMFERENCE * (1 - clamped));
+    }
+  };
 
   useEffect(() => {
     const vid = videoRef.current;
     return () => {
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
       if (vid && !vid.paused) {
+        vid.pause();
         audioManager.onVideoStop(vid);
       }
     };
   }, []);
 
-  // Плавное 60 FPS обновление кольца прогресса
+  // Автопауза, если кружочек пролистали за пределы экрана
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0]?.isIntersecting && !vid.paused) {
+          vid.pause();
+        }
+      },
+      { threshold: 0.05 }
+    );
+    observer.observe(vid);
+    return () => observer.disconnect();
+  }, []);
+
+  // 120 FPS обновление кольца прогресса напрямую без React-ререндеров
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = null;
     const tick = () => {
       const vid = videoRef.current;
       if (vid && vid.duration) {
-        setProgress(Math.min(1, vid.currentTime / vid.duration));
+        setRingProgress(vid.currentTime / vid.duration);
       }
       rafId = requestAnimationFrame(tick);
     };
@@ -70,8 +94,6 @@ export default function CircleVideo() {
     }
   };
 
-  const strokeOffset = CIRCUMFERENCE * (1 - progress);
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -97,7 +119,7 @@ export default function CircleVideo() {
         aria-label={isPlaying ? 'Поставить кружочек на паузу' : 'Воспроизвести кружочек'}
         className="relative mt-8 flex h-[296px] w-[296px] items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B85C5C]"
       >
-        {/* Дышащее радиальное свечение (чистый GPU opacity) во время воспроизведения */}
+        {/* Дышащее радиальное свечение (0 GPU blur-проходов) во время воспроизведения */}
         <motion.div
           aria-hidden="true"
           animate={
@@ -110,10 +132,10 @@ export default function CircleVideo() {
               ? { duration: 3.2, repeat: Infinity, ease: 'easeInOut' }
               : { duration: 0.45, ease: [0.22, 1, 0.36, 1] }
           }
-          className="pointer-events-none absolute -inset-6 rounded-full blur-[34px]"
+          className="pointer-events-none absolute -inset-8 rounded-full"
           style={{
             background:
-              'radial-gradient(circle, rgba(184, 92, 92, 0.36) 0%, rgba(243, 239, 230, 0.08) 52%, transparent 74%)',
+              'radial-gradient(circle, rgba(184, 92, 92, 0.34) 0%, rgba(184, 92, 92, 0.12) 44%, transparent 72%)',
           }}
         />
         {/* SVG-кольцо прогресса */}
@@ -132,6 +154,7 @@ export default function CircleVideo() {
             strokeWidth={STROKE}
           />
           <circle
+            ref={ringCircleRef}
             cx={RING_SIZE / 2}
             cy={RING_SIZE / 2}
             r={RADIUS}
@@ -140,7 +163,7 @@ export default function CircleVideo() {
             strokeWidth={STROKE}
             strokeLinecap="round"
             strokeDasharray={CIRCUMFERENCE}
-            strokeDashoffset={strokeOffset}
+            strokeDashoffset={CIRCUMFERENCE}
           />
         </svg>
 
@@ -162,7 +185,7 @@ export default function CircleVideo() {
             }}
             onEnded={(e) => {
               setIsPlaying(false);
-              setProgress(0);
+              setRingProgress(0);
               audioManager.onVideoStop(e.currentTarget);
             }}
             className="h-full w-full scale-[1.03] object-cover"
@@ -174,7 +197,7 @@ export default function CircleVideo() {
               isPlaying ? 'scale-95 opacity-0' : 'scale-100 opacity-100'
             }`}
           >
-            <span className="liquid-glass flex h-16 w-16 items-center justify-center rounded-full text-[#F3EFE6]">
+            <span className="liquid-glass-float flex h-16 w-16 items-center justify-center rounded-full text-[#F3EFE6]">
               <Play className="ml-0.5 h-6 w-6" strokeWidth={1.6} />
             </span>
           </div>
@@ -190,7 +213,7 @@ export default function CircleVideo() {
                 transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                 className="pointer-events-none absolute inset-0 flex items-center justify-center"
               >
-                <span className="liquid-glass flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
+                <span className="liquid-glass-float flex h-14 w-14 items-center justify-center rounded-full text-[#F3EFE6]">
                   {flashIcon === 'pause' ? (
                     <Pause className="h-5 w-5" strokeWidth={1.6} />
                   ) : (

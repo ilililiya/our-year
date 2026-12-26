@@ -27,7 +27,7 @@ export default function AudioToggle() {
         transition={{ type: 'spring', bounce: 0, duration: 0.2 }}
         aria-label={muted ? 'Включить звук' : 'Выключить звук'}
         aria-pressed={muted}
-        className="liquid-glass pointer-events-auto relative flex h-10 w-10 items-center justify-center rounded-full text-[#F3EFE6]/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C]"
+        className="liquid-glass-float pointer-events-auto relative flex h-10 w-10 items-center justify-center rounded-full text-[#F3EFE6]/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C]"
       >
         {/* Расширенная зона тапа до 48x48 для удобства на iOS */}
         <span className="absolute -inset-1" aria-hidden="true" />

@@ -1,9 +1,13 @@
 /**
- * Кроссбраузерная тактильная вибрация:
- * - Android / Chrome: navigator.vibrate(...)
- * - iOS Safari 17.4+/18: заранее смонтированный в viewport живой <label><input type="checkbox" switch /></label>,
- *   синхронный .click() по которому внутри обработчика тапа запускает реальный Taptic Engine.
+ * Многоканальная тактильная вибрация для iOS, Android и Telegram In-App Browser:
+ * 1. Telegram WebApp HapticFeedback (если сайт открыт внутри Telegram).
+ * 2. Android / стандартный Vibration API с достаточной длительностью импульса (16–40мс),
+ *    чтобы мотор реально успевал раскрутиться.
+ * 3. iOS Safari 17.4+/18: живой видимый для WebKit <label><input type="checkbox" switch /></label>
+ *    (не перекрытый z-index: -1), синхронный .click() по которому запускает Taptic Engine.
+ * 4. Психоакустический саб-импульс Web Audio в качестве усиления там, где браузер блокирует вибромотор.
  */
+import { audioManager } from './audioManager.js';
 
 let iosSwitchLabel = null;
 let lastLightAt = 0;
@@ -15,7 +19,7 @@ export function initHaptics() {
     return iosSwitchLabel;
   }
 
-  let existing = document.getElementById('ios-taptic-switch-label');
+  const existing = document.getElementById('ios-taptic-switch-label');
   if (existing) {
     iosSwitchLabel = existing;
     return existing;
@@ -26,18 +30,16 @@ export function initHaptics() {
   label.htmlFor = 'ios-taptic-switch';
   label.setAttribute('aria-hidden', 'true');
   label.tabIndex = -1;
-  // Важно для WebKit: элемент должен быть ВНУТРИ viewport и иметь ненулевой layout/opacity,
-  // иначе iOS Safari не запускает Taptic Engine при программном click().
+  // Невидим для глаза и не перехватывает нажатия, но не скрыт за body и имеет реальную геометрию switch
   Object.assign(label.style, {
     position: 'fixed',
-    top: '0',
+    bottom: '0',
     left: '0',
-    width: '2px',
-    height: '2px',
-    opacity: '0.001',
-    overflow: 'hidden',
-    zIndex: '-1',
-    pointerEvents: 'auto',
+    width: '32px',
+    height: '20px',
+    opacity: '0.01',
+    pointerEvents: 'none',
+    zIndex: '2147483647',
   });
 
   const input = document.createElement('input');
@@ -49,12 +51,18 @@ export function initHaptics() {
     width: '100%',
     height: '100%',
     margin: '0',
+    pointerEvents: 'none',
   });
 
   label.appendChild(input);
   document.body.appendChild(label);
   iosSwitchLabel = label;
   return label;
+}
+
+function getTelegramHaptics() {
+  if (typeof window === 'undefined') return null;
+  return window.Telegram?.WebApp?.HapticFeedback || null;
 }
 
 function pulseIosTaptic() {
@@ -66,11 +74,10 @@ function pulseIosTaptic() {
   }
 }
 
-function vibrate(pattern) {
+function vibrateAndroid(pattern) {
   if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
     try {
-      navigator.vibrate(pattern);
-      return true;
+      return Boolean(navigator.vibrate(pattern));
     } catch {
       return false;
     }
@@ -79,64 +86,114 @@ function vibrate(pattern) {
 }
 
 /**
- * Лёгкий тактильный щелчок (цифры ПИН-кода, табы, кнопки, свайп карточки, кнопка звука).
+ * Лёгкий тактильный щелчок (клавиатура ПИН, главы, переключение режима, свайп, карточки, кнопки).
  */
 export function triggerLightHaptic() {
   const now = performance.now();
-  if (now - lastLightAt < 30) return;
+  if (now - lastLightAt < 28) return;
   lastLightAt = now;
 
-  if (!vibrate(10)) {
+  const tg = getTelegramHaptics();
+  if (tg?.impactOccurred) {
+    try {
+      tg.impactOccurred('light');
+    } catch {
+      // игнорируем
+    }
+  }
+
+  const vibrated = vibrateAndroid(24);
+  if (!vibrated) {
     pulseIosTaptic();
   }
+  audioManager.playTactilePulse('light');
 }
 
 /**
- * Средний акцентный отклик (пуск/пауза видео и кружочка, переход к следующей главе).
+ * Средний акцентный отклик (пуск/пауза видео, голосового и кружочка, переход к главе).
  */
 export function triggerMediumHaptic() {
-  if (!vibrate(18)) {
+  const tg = getTelegramHaptics();
+  if (tg?.impactOccurred) {
+    try {
+      tg.impactOccurred('medium');
+    } catch {
+      // игнорируем
+    }
+  }
+
+  const vibrated = vibrateAndroid(38);
+  if (!vibrated) {
     pulseIosTaptic();
   }
+  audioManager.playTactilePulse('medium');
 }
 
 /**
- * Отклик ошибки (неверный ПИН-код).
+ * Отклик ошибки (неверный ПИН-код) — вызывается синхронно в обработчике тапа.
  */
 export function triggerErrorHaptic() {
-  if (!vibrate([24, 40, 24])) {
-    pulseIosTaptic();
-    setTimeout(() => pulseIosTaptic(), 80);
+  const tg = getTelegramHaptics();
+  if (tg?.notificationOccurred) {
+    try {
+      tg.notificationOccurred('error');
+    } catch {
+      // игнорируем
+    }
   }
+
+  const vibrated = vibrateAndroid([36, 48, 36, 48, 36]);
+  if (!vibrated) {
+    pulseIosTaptic();
+  }
+  audioManager.playTactilePulse('medium');
 }
 
 /**
  * Приятный двойной импульс подтверждения (правильный ПИН-код, раскрытие скретч-купона).
  */
 export function triggerSuccessHaptic() {
-  if (!vibrate([15, 40, 25])) {
-    pulseIosTaptic();
-    setTimeout(() => pulseIosTaptic(), 75);
+  const tg = getTelegramHaptics();
+  if (tg?.notificationOccurred) {
+    try {
+      tg.notificationOccurred('success');
+    } catch {
+      // игнорируем
+    }
   }
+
+  const vibrated = vibrateAndroid([26, 45, 40]);
+  if (!vibrated) {
+    pulseIosTaptic();
+  }
+  audioManager.playTactilePulse('medium');
 }
 
 /**
- * Мягкий троттленный отклик каждые ~55мс при стирании скретч-карточки.
+ * Мягкий троттленный отклик каждые ~60мс при стирании скретч-карточки.
  */
 export function triggerScratchHaptic() {
   const now = performance.now();
-  if (now - lastScratchAt < 55) return;
+  if (now - lastScratchAt < 60) return;
   lastScratchAt = now;
 
-  if (!vibrate(8)) {
+  const tg = getTelegramHaptics();
+  if (tg?.selectionChanged) {
+    try {
+      tg.selectionChanged();
+    } catch {
+      // игнорируем
+    }
+  }
+
+  const vibrated = vibrateAndroid(16);
+  if (!vibrated) {
     pulseIosTaptic();
   }
 }
 
-// Совместимость со старым именем
 export const triggerRevealHaptic = triggerSuccessHaptic;
 
-// Предварительный монтаж сразу после готовности DOM
 if (typeof window !== 'undefined') {
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => initHaptics(), { once: true });

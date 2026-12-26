@@ -17,17 +17,37 @@ export default function VoiceMessagePlayer() {
   const prefersReduced = useReducedMotion();
   const audioRef = useRef(null);
   const waveRef = useRef(null);
+  const barRefs = useRef([]);
   const isScrubbingRef = useRef(false);
+  const lastShownSecRef = useRef(0);
 
   const [src, setSrc] = useState(VOICE_MESSAGE.src);
   const [triedFallback, setTriedFallback] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [duration, setDuration] = useState(VOICE_MESSAGE.defaultDurationSec || 0);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [progress, setProgress] = useState(0);
+  const [shownSec, setShownSec] = useState(0);
 
   const bars = VOICE_MESSAGE.bars;
+
+  const paintWaveProgress = useCallback(
+    (ratio) => {
+      const clamped = Math.max(0, Math.min(1, ratio));
+      const count = bars.length;
+      for (let i = 0; i < count; i += 1) {
+        const barEl = barRefs.current[i];
+        if (!barEl) continue;
+        const barStart = i / count;
+        const barEnd = (i + 1) / count;
+        const fill = Math.max(0, Math.min(1, (clamped - barStart) / (barEnd - barStart)));
+        barEl.style.opacity = String(0.22 + 0.78 * fill);
+      }
+      if (waveRef.current) {
+        waveRef.current.setAttribute('aria-valuenow', String(Math.round(clamped * 100)));
+      }
+    },
+    [bars.length]
+  );
 
   useEffect(() => {
     const el = audioRef.current;
@@ -39,15 +59,19 @@ export default function VoiceMessagePlayer() {
     };
   }, []);
 
-  // Плавное 60 FPS заполнение 28 столбиков звуковой волны
+  // 120 FPS заполнение 28 столбиков напрямую в DOM (React обновляется только раз в секунду!)
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = null;
     const tick = () => {
       const el = audioRef.current;
       if (el && Number.isFinite(el.duration) && el.duration > 0 && !isScrubbingRef.current) {
-        setCurrentTime(el.currentTime);
-        setProgress(Math.min(1, el.currentTime / el.duration));
+        paintWaveProgress(el.currentTime / el.duration);
+        const sec = Math.floor(el.currentTime);
+        if (sec !== lastShownSecRef.current) {
+          lastShownSecRef.current = sec;
+          setShownSec(sec);
+        }
       }
       rafId = requestAnimationFrame(tick);
     };
@@ -55,7 +79,7 @@ export default function VoiceMessagePlayer() {
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [isPlaying]);
+  }, [isPlaying, paintWaveProgress]);
 
   const handleAudioError = useCallback(() => {
     const el = audioRef.current;
@@ -105,11 +129,13 @@ export default function VoiceMessagePlayer() {
         } catch {
           // Метаданные ещё не загрузились — обновим визуально без ошибки
         }
-        setCurrentTime(nextTime);
+        const sec = Math.floor(nextTime);
+        lastShownSecRef.current = sec;
+        setShownSec(sec);
       }
-      setProgress(clamped);
+      paintWaveProgress(clamped);
     },
-    [duration, unavailable]
+    [duration, paintWaveProgress, unavailable]
   );
 
   const seekByClientX = useCallback(
@@ -156,17 +182,17 @@ export default function VoiceMessagePlayer() {
 
     if (e.key === 'ArrowRight') {
       e.preventDefault();
-      seekByRatio((currentTime + 3) / total);
+      seekByRatio(((el?.currentTime ?? shownSec) + 3) / total);
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      seekByRatio((currentTime - 3) / total);
+      seekByRatio(((el?.currentTime ?? shownSec) - 3) / total);
     } else if (e.key === ' ' || e.key === 'Enter') {
       e.preventDefault();
       togglePlay();
     }
   };
 
-  const displayTime = isPlaying || currentTime > 0 ? formatTime(currentTime) : formatTime(duration);
+  const displayTime = isPlaying || shownSec > 0 ? formatTime(shownSec) : formatTime(duration);
 
   return (
     <div className="relative z-10 mt-6 border-t border-[#F3EFE6]/10 pt-5">
@@ -207,17 +233,10 @@ export default function VoiceMessagePlayer() {
         }}
         onEnded={(e) => {
           setIsPlaying(false);
-          setCurrentTime(0);
-          setProgress(0);
+          lastShownSecRef.current = 0;
+          setShownSec(0);
+          paintWaveProgress(0);
           audioManager.onVoiceStop(e.currentTarget);
-        }}
-        onTimeUpdate={(e) => {
-          if (isScrubbingRef.current) return;
-          const el = e.currentTarget;
-          if (Number.isFinite(el.duration) && el.duration > 0) {
-            setCurrentTime(el.currentTime);
-            setProgress(Math.min(1, el.currentTime / el.duration));
-          }
         }}
         onError={handleAudioError}
       />
@@ -261,7 +280,7 @@ export default function VoiceMessagePlayer() {
           aria-label="Перемотка голосового сообщения"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={Math.round(progress * 100)}
+          aria-valuenow={0}
           aria-disabled={unavailable}
           onPointerDown={handleWavePointerDown}
           onPointerMove={handleWavePointerMove}
@@ -274,19 +293,19 @@ export default function VoiceMessagePlayer() {
           }`}
         >
           {bars.map((amp, idx) => {
-            const barStart = idx / bars.length;
-            const barEnd = (idx + 1) / bars.length;
-            const fill = Math.max(0, Math.min(1, (progress - barStart) / (barEnd - barStart)));
             const heightPct = Math.round(18 + amp * 82);
 
             return (
               <span
                 key={idx}
+                ref={(el) => {
+                  barRefs.current[idx] = el;
+                }}
                 aria-hidden="true"
                 className="w-[2.5px] rounded-full bg-[#F3EFE6]"
                 style={{
                   height: `${heightPct}%`,
-                  opacity: 0.22 + 0.78 * fill,
+                  opacity: 0.22,
                 }}
               />
             );
