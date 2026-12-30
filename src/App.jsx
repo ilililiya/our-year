@@ -5,7 +5,7 @@ import { audioManager } from './utils/audioManager.js';
 import { EasterEggContext } from './utils/easterEggContext.js';
 import { triggerLightHaptic } from './utils/haptics.js';
 import PinLockScreen from './components/PinLockScreen.jsx';
-import AudioToggle from './components/AudioToggle.jsx';
+import TopTabBar from './components/TopTabBar.jsx';
 import DynamicIsland from './components/DynamicIsland.jsx';
 import HeroSection from './components/HeroSection.jsx';
 import BentoStats from './components/BentoStats.jsx';
@@ -13,10 +13,12 @@ import ChaptersGallery from './components/ChaptersGallery.jsx';
 import CircleVideo from './components/CircleVideo.jsx';
 import BonusCards from './components/BonusCards.jsx';
 import LetterAndCoupon from './components/LetterAndCoupon.jsx';
+import NewYearTab from './components/NewYearTab.jsx';
 import Lightbox from './components/Lightbox.jsx';
 import { SectionDivider } from './components/Accents.jsx';
 
 const LEGACY_CONTINUATION_STORAGE_KEY = 'our_year_continuation_unlocked';
+const NY_SEEN_STORAGE_KEY = 'our_year_ny2027_seen';
 
 function createFilmGrainDataUrl() {
   if (typeof document === 'undefined') return '';
@@ -46,6 +48,14 @@ function createFilmGrainDataUrl() {
 
 export default function App() {
   const [unlocked, setUnlocked] = useState(false);
+  const [activeTab, setActiveTab] = useState('year');
+  const [hasUnseenNy, setHasUnseenNy] = useState(() => {
+    try {
+      return window.localStorage.getItem(NY_SEEN_STORAGE_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [archiveCompleted, setArchiveCompleted] = useState(false);
   const [continuationUnlocked, setContinuationUnlocked] = useState(false);
   const [viewedIds, setViewedIds] = useState(() => new Set());
@@ -55,6 +65,7 @@ export default function App() {
   const [eggState, setEggState] = useState({ visible: false, index: -1, seq: 0 });
   const continuationRef = useRef(null);
   const eggTimerRef = useRef(null);
+  const tabScrollRef = useRef({ year: 0, ny2027: 0 });
 
   const markItemViewed = useCallback((itemId) => {
     if (!itemId) return;
@@ -77,6 +88,41 @@ export default function App() {
       if (eggTimerRef.current) clearTimeout(eggTimerRef.current);
     };
   }, []);
+
+  // После разблокировки в фоне тихо подгружаем первый новогодний трек,
+  // чтобы при переходе во вкладку «2027» музыка плавно заиграла без задержки
+  useEffect(() => {
+    if (!unlocked) return;
+    const timer = setTimeout(() => {
+      audioManager.prefetchMusic('ny2027');
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [unlocked]);
+
+  const handleSelectTab = useCallback(
+    (nextTab) => {
+      if (nextTab === activeTab) return;
+      tabScrollRef.current[activeTab] = window.scrollY || 0;
+      setLightboxState((prev) => (prev.index !== null ? { ...prev, index: null } : prev));
+      setActiveTab(nextTab);
+      audioManager.switchPlaylist(nextTab);
+
+      if (nextTab === 'ny2027' && hasUnseenNy) {
+        setHasUnseenNy(false);
+        try {
+          window.localStorage.setItem(NY_SEEN_STORAGE_KEY, '1');
+        } catch {
+          // Игнорируем в приватном режиме
+        }
+      }
+
+      const restoreY = tabScrollRef.current[nextTab] || 0;
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: restoreY, behavior: 'auto' });
+      });
+    },
+    [activeTab, hasUnseenNy]
+  );
 
   const triggerEasterEgg = useCallback(() => {
     if (!easterEggs.length) return;
@@ -164,7 +210,12 @@ export default function App() {
       <main className="relative mx-auto min-h-[100svh] w-full max-w-[430px] overflow-x-clip bg-[#0B0B0C]">
         {unlocked && (
           <EasterEggContext.Provider value={triggerEasterEgg}>
-            <AudioToggle hidden={eggState.visible} />
+            <TopTabBar
+              activeTab={activeTab}
+              onSelectTab={handleSelectTab}
+              hasUnseenNy={hasUnseenNy}
+              hidden={eggState.visible}
+            />
             <DynamicIsland
               activeEgg={
                 eggState.visible && eggState.index >= 0
@@ -173,42 +224,58 @@ export default function App() {
               }
               onDismiss={dismissEasterEgg}
             />
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+            <div
+              style={{ display: activeTab === 'year' ? 'block' : 'none' }}
+              aria-hidden={activeTab !== 'year' || undefined}
             >
-              <HeroSection />
-              <BentoStats />
-              <ChaptersGallery
-                viewedIds={viewedIds}
-                syncedArchivePos={syncedArchivePos}
-                onMarkViewed={markItemViewed}
-                onOpenLightbox={handleOpenLightbox}
-                archiveCompleted={archiveCompleted}
-                onArchiveCompleteChange={setArchiveCompleted}
-                continuationUnlocked={continuationUnlocked}
-                onUnlockContinuation={handleUnlockContinuation}
-              />
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <HeroSection />
+                <BentoStats />
+                <ChaptersGallery
+                  viewedIds={viewedIds}
+                  syncedArchivePos={syncedArchivePos}
+                  onMarkViewed={markItemViewed}
+                  onOpenLightbox={handleOpenLightbox}
+                  archiveCompleted={archiveCompleted}
+                  onArchiveCompleteChange={setArchiveCompleted}
+                  continuationUnlocked={continuationUnlocked}
+                  onUnlockContinuation={handleUnlockContinuation}
+                />
 
-              <AnimatePresence>
-                {continuationUnlocked && (
-                  <motion.div
-                    ref={continuationRef}
-                    key="continuation-blocks"
-                    initial={{ opacity: 0, y: 28 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.72, ease: [0.22, 1, 0.36, 1] }}
-                    className="scroll-mt-8 pt-6"
-                  >
-                    <SectionDivider mode="26" />
-                    <CircleVideo />
-                    <BonusCards onOpenDogLightbox={handleOpenDogLightbox} />
-                    <LetterAndCoupon />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
+                <AnimatePresence>
+                  {continuationUnlocked && (
+                    <motion.div
+                      ref={continuationRef}
+                      key="continuation-blocks"
+                      initial={{ opacity: 0, y: 28 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.72, ease: [0.22, 1, 0.36, 1] }}
+                      className="scroll-mt-8 pt-6"
+                    >
+                      <SectionDivider mode="26" />
+                      <CircleVideo />
+                      <BonusCards onOpenDogLightbox={handleOpenDogLightbox} />
+                      <LetterAndCoupon />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            </div>
+
+            {activeTab === 'ny2027' && (
+              <motion.div
+                key="tab-ny2027"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <NewYearTab onOpenLightbox={handleOpenLightbox} />
+              </motion.div>
+            )}
 
             <Lightbox
               items={lightboxState.items}

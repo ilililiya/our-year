@@ -13,6 +13,7 @@ const TARGET_GAIN = CONFIG.bgMusicTargetVolume ?? 0.85;
 const DUCKED_GAIN = CONFIG.bgMusicDuckedVolume ?? 0.018;
 const SILENT_GAIN = 0.0001;
 const CROSSFADE_SEC = CONFIG.bgMusicCrossfadeSec ?? 8.5;
+const TAB_CROSSFADE_SEC = CONFIG.tabCrossfadeSec ?? 2.0;
 
 // Предрассчитанные equal-power (cos/sin) кривые для идеально ровного кроссфейда без провала громкости
 const CURVE_POINTS = 128;
@@ -59,23 +60,39 @@ class AudioManager {
     this.ctx = null;
     this.musicGain = null;
 
-    this.tracks =
-      Array.isArray(CONFIG.bgMusicTracks) && CONFIG.bgMusicTracks.length > 0
-        ? CONFIG.bgMusicTracks
-        : [CONFIG.bgMusicSrc];
-    this.trackBuffers = new Array(this.tracks.length).fill(null);
-    this.trackEffectiveEnds = new Array(this.tracks.length).fill(0);
-    this.trackRawPromises = new Array(this.tracks.length).fill(null);
-    this.trackDecodePromises = new Array(this.tracks.length).fill(null);
+    this.playlists = {
+      year:
+        Array.isArray(CONFIG.bgMusicTracks) && CONFIG.bgMusicTracks.length > 0
+          ? CONFIG.bgMusicTracks
+          : [CONFIG.bgMusicSrc],
+      ny2027:
+        Array.isArray(CONFIG.nyMusicTracks) && CONFIG.nyMusicTracks.length > 0
+          ? CONFIG.nyMusicTracks
+          : [],
+    };
 
-    this.activeDeck = null; // { trackIdx, source, deckGain, startedAt, effectiveEnd, crossfadeScheduled }
+    this.playlistState = {};
+    Object.entries(this.playlists).forEach(([id, urls]) => {
+      this.playlistState[id] = {
+        urls,
+        buffers: new Array(urls.length).fill(null),
+        effectiveEnds: new Array(urls.length).fill(0),
+        rawPromises: new Array(urls.length).fill(null),
+        decodePromises: new Array(urls.length).fill(null),
+        currentTrackIdx: 0,
+        offset: 0,
+      };
+    });
+
+    this.activePlaylist = 'year';
+    this.switchSeq = 0;
+
+    this.activeDeck = null; // { playlistId, trackIdx, source, deckGain, startedAt, effectiveEnd, crossfadeScheduled }
     this.fadingDecks = new Set();
     this.crossfadeInterval = null;
     this.nextTrackWarmupTimer = null;
 
     this.isMusicRunning = false;
-    this.currentTrackIdx = 0;
-    this.musicOffset = 0;
 
     this.sfxBuffers = {};
     this.sfxLoading = false;
@@ -118,11 +135,16 @@ class AudioManager {
     return () => this.listeners.delete(listener);
   }
 
+  getPlaylist(playlistId = this.activePlaylist) {
+    return this.playlistState[playlistId] || this.playlistState.year;
+  }
+
   getState() {
     return {
       unlocked: this.unlocked,
       muted: this.userMuted,
       isPlaying: this.isMusicRunning && !this.userMuted,
+      playlist: this.activePlaylist,
     };
   }
 
@@ -141,29 +163,30 @@ class AudioManager {
     }
   }
 
-  prefetchTrack(trackIdx = 0) {
-    const url = this.tracks[trackIdx];
+  prefetchTrack(trackIdx = 0, playlistId = this.activePlaylist) {
+    const pl = this.getPlaylist(playlistId);
+    const url = pl?.urls?.[trackIdx];
     if (!url) return Promise.resolve(null);
-    if (this.trackRawPromises[trackIdx]) return this.trackRawPromises[trackIdx];
+    if (pl.rawPromises[trackIdx]) return pl.rawPromises[trackIdx];
 
-    this.trackRawPromises[trackIdx] = fetch(url)
+    pl.rawPromises[trackIdx] = fetch(url)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.arrayBuffer();
       })
       .catch(() => {
-        this.trackRawPromises[trackIdx] = null;
+        pl.rawPromises[trackIdx] = null;
         return null;
       });
 
-    return this.trackRawPromises[trackIdx];
+    return pl.rawPromises[trackIdx];
   }
 
   /**
    * Загружаем первый mp3 как ArrayBuffer ещё на экране ПИН-кода.
    */
-  prefetchMusic() {
-    return this.prefetchTrack(0);
+  prefetchMusic(playlistId = 'year') {
+    return this.prefetchTrack(0, playlistId);
   }
 
   ensureContext() {
@@ -238,25 +261,27 @@ class AudioManager {
     }
   }
 
-  ensureTrackDecoded(trackIdx = 0) {
-    if (this.trackBuffers[trackIdx]) return Promise.resolve(this.trackBuffers[trackIdx]);
-    if (this.trackDecodePromises[trackIdx]) return this.trackDecodePromises[trackIdx];
+  ensureTrackDecoded(trackIdx = 0, playlistId = this.activePlaylist) {
+    const pl = this.getPlaylist(playlistId);
+    if (!pl || !pl.urls[trackIdx]) return Promise.resolve(null);
+    if (pl.buffers[trackIdx]) return Promise.resolve(pl.buffers[trackIdx]);
+    if (pl.decodePromises[trackIdx]) return pl.decodePromises[trackIdx];
 
     const ctx = this.ensureContext();
     if (!ctx) return Promise.resolve(null);
 
-    this.trackDecodePromises[trackIdx] = this.prefetchTrack(trackIdx)
+    pl.decodePromises[trackIdx] = this.prefetchTrack(trackIdx, playlistId)
       .then((raw) => {
         if (!raw) return null;
         const copy = raw.slice(0);
         return new Promise((resolve) => {
           const done = (decoded) => {
-            this.trackBuffers[trackIdx] = decoded;
-            this.trackEffectiveEnds[trackIdx] = computeEffectiveEnd(decoded);
+            pl.buffers[trackIdx] = decoded;
+            pl.effectiveEnds[trackIdx] = computeEffectiveEnd(decoded);
             resolve(decoded);
           };
           const fail = () => {
-            this.trackDecodePromises[trackIdx] = null;
+            pl.decodePromises[trackIdx] = null;
             resolve(null);
           };
           const maybePromise = ctx.decodeAudioData(copy, done, fail);
@@ -266,26 +291,28 @@ class AudioManager {
         });
       })
       .catch(() => {
-        this.trackDecodePromises[trackIdx] = null;
+        pl.decodePromises[trackIdx] = null;
         return null;
       });
 
-    return this.trackDecodePromises[trackIdx];
+    return pl.decodePromises[trackIdx];
   }
 
   ensureMusicDecoded() {
-    return this.ensureTrackDecoded(this.currentTrackIdx);
+    const pl = this.getPlaylist(this.activePlaylist);
+    return this.ensureTrackDecoded(pl.currentTrackIdx, this.activePlaylist);
   }
 
-  scheduleNextTrackWarmup(currentIdx) {
-    if (this.tracks.length < 2) return;
-    const nextIdx = (currentIdx + 1) % this.tracks.length;
-    if (this.trackBuffers[nextIdx] || this.trackDecodePromises[nextIdx]) return;
+  scheduleNextTrackWarmup(currentIdx, playlistId = this.activePlaylist) {
+    const pl = this.getPlaylist(playlistId);
+    if (!pl || pl.urls.length < 2) return;
+    const nextIdx = (currentIdx + 1) % pl.urls.length;
+    if (pl.buffers[nextIdx] || pl.decodePromises[nextIdx]) return;
 
     if (this.nextTrackWarmupTimer) clearTimeout(this.nextTrackWarmupTimer);
     this.nextTrackWarmupTimer = setTimeout(() => {
       this.nextTrackWarmupTimer = null;
-      this.ensureTrackDecoded(nextIdx);
+      this.ensureTrackDecoded(nextIdx, playlistId);
     }, 2000);
   }
 
@@ -312,7 +339,7 @@ class AudioManager {
     if (!ctx) return;
     this.unlockContextWithSilentBuffer(ctx);
     this.preloadSfx();
-    this.ensureTrackDecoded(0);
+    this.ensureTrackDecoded(0, this.activePlaylist);
   }
 
   rampMusicGain(targetGain, durationSec, startFrom = null) {
@@ -365,6 +392,41 @@ class AudioManager {
     }, 450);
   }
 
+  fadeOutDeckQuickly(deck, durationSec = 0.45) {
+    if (!deck || !this.ctx) {
+      this.stopDeck(deck);
+      return;
+    }
+    try {
+      const now = this.ctx.currentTime;
+      const g = deck.deckGain.gain;
+      const cur = Math.max(SILENT_GAIN, g.value || 1);
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(cur, now);
+      g.exponentialRampToValueAtTime(SILENT_GAIN, now + Math.max(0.08, durationSec));
+      deck.source.stop(now + durationSec + 0.08);
+      this.fadingDecks.add(deck);
+      deck.source.onended = () => {
+        this.fadingDecks.delete(deck);
+        this.stopDeck(deck);
+      };
+    } catch {
+      this.fadingDecks.delete(deck);
+      this.stopDeck(deck);
+    }
+  }
+
+  saveActiveDeckOffset() {
+    if (!this.activeDeck || !this.ctx) return;
+    const deck = this.activeDeck;
+    const pl = this.getPlaylist(deck.playlistId);
+    if (!pl) return;
+    const elapsed = this.ctx.currentTime - deck.startedAt;
+    pl.currentTrackIdx = deck.trackIdx;
+    pl.offset =
+      elapsed > 0 && elapsed < deck.effectiveEnd - 0.5 ? elapsed : 0;
+  }
+
   /**
    * Монитор кроссфейда, синхронизированный строго по AudioContext.currentTime
    * (не сбивается, даже если вкладку сворачивали на несколько минут).
@@ -381,28 +443,31 @@ class AudioManager {
     const deck = this.activeDeck;
     if (deck.crossfadeScheduled) return;
 
+    const pl = this.getPlaylist(deck.playlistId);
+    if (!pl || !pl.urls.length) return;
+
     const now = this.ctx.currentTime;
     const elapsed = now - deck.startedAt;
     const remaining = deck.effectiveEnd - elapsed;
 
     // За 25 секунд до перехода убедимся, что следующий трек точно декодирован
-    const nextIdx = (deck.trackIdx + 1) % this.tracks.length;
-    if (remaining <= CROSSFADE_SEC + 20 && !this.trackBuffers[nextIdx]) {
-      this.ensureTrackDecoded(nextIdx);
+    const nextIdx = (deck.trackIdx + 1) % pl.urls.length;
+    if (remaining <= CROSSFADE_SEC + 20 && !pl.buffers[nextIdx]) {
+      this.ensureTrackDecoded(nextIdx, deck.playlistId);
     }
 
     if (remaining > CROSSFADE_SEC + 0.85) return;
 
-    const targetIdx = this.trackBuffers[nextIdx] ? nextIdx : deck.trackIdx;
-    const nextBuffer = this.trackBuffers[targetIdx];
+    const targetIdx = pl.buffers[nextIdx] ? nextIdx : deck.trackIdx;
+    const nextBuffer = pl.buffers[targetIdx];
     if (!nextBuffer) return;
 
     // Если таймер проснулся слишком поздно (например, после блокировки экрана), мягко запускаем следующий трек без накладки
     if (remaining <= 0.4) {
       deck.crossfadeScheduled = true;
       this.stopDeck(deck);
-      this.currentTrackIdx = targetIdx;
-      this.musicOffset = 0;
+      pl.currentTrackIdx = targetIdx;
+      pl.offset = 0;
       this.activeDeck = null;
       this.isMusicRunning = false;
       this.startBufferPlayback(this.hasActiveMedia() ? DUCKED_GAIN : TARGET_GAIN, 1.2);
@@ -450,9 +515,10 @@ class AudioManager {
       nextSource.start(xfadeStart, 0);
 
       const nextEffectiveEnd =
-        this.trackEffectiveEnds[targetIdx] || computeEffectiveEnd(nextBuffer);
+        pl.effectiveEnds[targetIdx] || computeEffectiveEnd(nextBuffer);
 
       const nextDeck = {
+        playlistId: deck.playlistId,
         trackIdx: targetIdx,
         source: nextSource,
         deckGain: nextDeckGain,
@@ -468,8 +534,8 @@ class AudioManager {
           !this.userMuted
         ) {
           this.stopDeck(nextDeck);
-          this.currentTrackIdx = (nextDeck.trackIdx + 1) % this.tracks.length;
-          this.musicOffset = 0;
+          pl.currentTrackIdx = (nextDeck.trackIdx + 1) % pl.urls.length;
+          pl.offset = 0;
           this.activeDeck = null;
           this.isMusicRunning = false;
           this.startBufferPlayback(this.hasActiveMedia() ? DUCKED_GAIN : TARGET_GAIN, 1.2);
@@ -477,11 +543,11 @@ class AudioManager {
       };
 
       this.activeDeck = nextDeck;
-      this.currentTrackIdx = targetIdx;
-      this.musicOffset = 0;
+      pl.currentTrackIdx = targetIdx;
+      pl.offset = 0;
 
       // Заранее прогреваем следующий трек по кругу
-      this.scheduleNextTrackWarmup(targetIdx);
+      this.scheduleNextTrackWarmup(targetIdx, deck.playlistId);
     } catch {
       deck.crossfadeScheduled = false;
     }
@@ -491,17 +557,21 @@ class AudioManager {
     if (!this.ctx || !this.musicGain) return;
     if (this.userMuted) return;
 
-    const buffer = this.trackBuffers[this.currentTrackIdx] || this.trackBuffers[0];
+    const playlistId = this.activePlaylist;
+    const pl = this.getPlaylist(playlistId);
+    if (!pl) return;
+
+    const buffer = pl.buffers[pl.currentTrackIdx] || pl.buffers[0];
     if (!buffer) return;
 
-    const trackIdx = this.trackBuffers[this.currentTrackIdx] ? this.currentTrackIdx : 0;
+    const trackIdx = pl.buffers[pl.currentTrackIdx] ? pl.currentTrackIdx : 0;
 
     if (this.stopTimer) {
       clearTimeout(this.stopTimer);
       this.stopTimer = null;
     }
 
-    if (this.isMusicRunning && this.activeDeck) {
+    if (this.isMusicRunning && this.activeDeck && this.activeDeck.playlistId === playlistId) {
       this.rampMusicGain(targetGain, fadeDurationSec);
       return;
     }
@@ -518,15 +588,16 @@ class AudioManager {
       source.connect(deckGain);
       deckGain.connect(this.musicGain);
 
-      const effectiveEnd = this.trackEffectiveEnds[trackIdx] || computeEffectiveEnd(buffer);
+      const effectiveEnd = pl.effectiveEnds[trackIdx] || computeEffectiveEnd(buffer);
       const maxOffset = Math.max(0, effectiveEnd - 1);
-      const safeOffset = this.musicOffset >= maxOffset ? 0 : Math.max(0, this.musicOffset);
+      const safeOffset = pl.offset >= maxOffset ? 0 : Math.max(0, pl.offset);
 
       this.musicGain.gain.cancelScheduledValues(now);
       this.musicGain.gain.setValueAtTime(SILENT_GAIN, now);
       source.start(now, safeOffset);
 
       const deck = {
+        playlistId,
         trackIdx,
         source,
         deckGain,
@@ -542,8 +613,8 @@ class AudioManager {
           !this.userMuted
         ) {
           this.stopDeck(deck);
-          this.currentTrackIdx = (deck.trackIdx + 1) % this.tracks.length;
-          this.musicOffset = 0;
+          pl.currentTrackIdx = (deck.trackIdx + 1) % pl.urls.length;
+          pl.offset = 0;
           this.activeDeck = null;
           this.isMusicRunning = false;
           this.startBufferPlayback(this.hasActiveMedia() ? DUCKED_GAIN : TARGET_GAIN, 1.2);
@@ -551,15 +622,183 @@ class AudioManager {
       };
 
       this.activeDeck = deck;
-      this.currentTrackIdx = trackIdx;
+      pl.currentTrackIdx = trackIdx;
       this.isMusicRunning = true;
 
       this.rampMusicGain(targetGain, fadeDurationSec, SILENT_GAIN);
       this.armCrossfadeMonitor();
-      this.scheduleNextTrackWarmup(trackIdx);
+      this.scheduleNextTrackWarmup(trackIdx, playlistId);
       this.emit();
     } catch {
       // Безопасно игнорируем
+    }
+  }
+
+  pauseActiveMedia() {
+    this.activeVideos.forEach((vid) => {
+      if (vid && !vid.paused) vid.pause();
+    });
+    this.activeVideos.clear();
+    if (this.activeVoice && !this.activeVoice.paused) {
+      this.activeVoice.pause();
+    }
+    this.activeVoice = null;
+  }
+
+  /**
+   * Плавный equal-power кроссфейд между плейлистами (например, «Наш год» ↔ «2027»)
+   * с сохранением места, где остановился предыдущий трек.
+   */
+  switchPlaylist(playlistId, xfadeSec = TAB_CROSSFADE_SEC) {
+    const pl = this.playlistState[playlistId];
+    if (!pl || !pl.urls.length) return;
+    if (playlistId === this.activePlaylist) return;
+
+    this.pauseActiveMedia();
+    this.activePlaylist = playlistId;
+    const seq = (this.switchSeq += 1);
+    this.emit();
+
+    // Всегда заранее подтягиваем первый трек целевого плейлиста
+    const targetIdx = pl.buffers[pl.currentTrackIdx] ? pl.currentTrackIdx : 0;
+
+    if (!this.unlocked || this.userMuted) {
+      this.saveActiveDeckOffset();
+      this.prefetchTrack(targetIdx, playlistId);
+      return;
+    }
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const performSwitch = () => {
+      if (seq !== this.switchSeq) return;
+      if (!this.unlocked || this.userMuted) return;
+      if (this.activePlaylist !== playlistId) return;
+
+      const resolvedIdx = pl.buffers[pl.currentTrackIdx] ? pl.currentTrackIdx : 0;
+      const nextBuffer = pl.buffers[resolvedIdx];
+      if (!nextBuffer) return;
+
+      const destGain = this.hasActiveMedia() ? DUCKED_GAIN : TARGET_GAIN;
+
+      // Если сейчас ничего не играет — просто плавно запускаем целевой плейлист
+      if (!this.isMusicRunning || !this.activeDeck) {
+        this.startBufferPlayback(destGain, Math.min(1.6, xfadeSec));
+        return;
+      }
+
+      if (this.activeDeck.playlistId === playlistId) {
+        this.rampMusicGain(destGain, 0.8);
+        return;
+      }
+
+      if (this.stopTimer) {
+        clearTimeout(this.stopTimer);
+        this.stopTimer = null;
+      }
+
+      // Если ещё доигрывают старые затухающие деки — мягко убираем их, чтобы не было щелчков
+      Array.from(this.fadingDecks).forEach((d) => {
+        this.fadeOutDeckQuickly(d, 0.45);
+      });
+
+      this.saveActiveDeckOffset();
+      const outgoingDeck = this.activeDeck;
+      outgoingDeck.crossfadeScheduled = true;
+
+      try {
+        const now = ctx.currentTime;
+        const dur = Math.max(0.6, xfadeSec);
+        const startAt = now + 0.03;
+
+        // Плавное затухание текущего плейлиста (без дублирования setValueAtTime в startAt для Safari)
+        const outGain = outgoingDeck.deckGain.gain;
+        outGain.cancelScheduledValues(now);
+        outGain.setValueCurveAtTime(FADE_OUT_CURVE, startAt, dur);
+        outgoingDeck.source.stop(startAt + dur + 0.12);
+
+        this.fadingDecks.add(outgoingDeck);
+        outgoingDeck.source.onended = () => {
+          this.fadingDecks.delete(outgoingDeck);
+          this.stopDeck(outgoingDeck);
+        };
+
+        // Плавный вход нового плейлиста
+        const nextSource = ctx.createBufferSource();
+        nextSource.buffer = nextBuffer;
+        nextSource.loop = false;
+
+        const nextDeckGain = ctx.createGain();
+        nextDeckGain.gain.setValueAtTime(SILENT_GAIN, now);
+        nextDeckGain.gain.setValueCurveAtTime(FADE_IN_CURVE, startAt, dur);
+
+        nextSource.connect(nextDeckGain);
+        nextDeckGain.connect(this.musicGain);
+
+        const nextEffectiveEnd =
+          pl.effectiveEnds[resolvedIdx] || computeEffectiveEnd(nextBuffer);
+        const maxOffset = Math.max(0, nextEffectiveEnd - 1);
+        const safeOffset = pl.offset >= maxOffset ? 0 : Math.max(0, pl.offset);
+
+        nextSource.start(startAt, safeOffset);
+
+        const nextDeck = {
+          playlistId,
+          trackIdx: resolvedIdx,
+          source: nextSource,
+          deckGain: nextDeckGain,
+          startedAt: startAt - safeOffset,
+          effectiveEnd: nextEffectiveEnd,
+          crossfadeScheduled: false,
+        };
+        nextSource.onended = () => {
+          if (
+            this.activeDeck === nextDeck &&
+            !nextDeck.crossfadeScheduled &&
+            this.isMusicRunning &&
+            !this.userMuted
+          ) {
+            this.stopDeck(nextDeck);
+            pl.currentTrackIdx = (nextDeck.trackIdx + 1) % pl.urls.length;
+            pl.offset = 0;
+            this.activeDeck = null;
+            this.isMusicRunning = false;
+            this.startBufferPlayback(this.hasActiveMedia() ? DUCKED_GAIN : TARGET_GAIN, 1.2);
+          }
+        };
+
+        this.activeDeck = nextDeck;
+        pl.currentTrackIdx = resolvedIdx;
+        this.isMusicRunning = true;
+
+        this.rampMusicGain(destGain, 0.5);
+        this.armCrossfadeMonitor();
+        this.scheduleNextTrackWarmup(resolvedIdx, playlistId);
+        this.emit();
+      } catch {
+        // Фолбэк: аккуратный перезапуск
+        this.stopDeck(outgoingDeck);
+        this.activeDeck = null;
+        this.isMusicRunning = false;
+        this.startBufferPlayback(destGain, 1.2);
+      }
+    };
+
+    if (pl.buffers[targetIdx]) {
+      if (ctx.state !== 'running') {
+        ctx.resume().then(performSwitch).catch(performSwitch);
+      } else {
+        performSwitch();
+      }
+    } else {
+      this.ensureTrackDecoded(targetIdx, playlistId).then(() => {
+        if (ctx.state !== 'running') {
+          ctx.resume().then(performSwitch).catch(performSwitch);
+        } else {
+          performSwitch();
+        }
+      });
     }
   }
 
@@ -570,10 +809,7 @@ class AudioManager {
     const fadingToStop = Array.from(this.fadingDecks);
     this.fadingDecks.clear();
 
-    const elapsed = this.ctx.currentTime - deckToStop.startedAt;
-    this.currentTrackIdx = deckToStop.trackIdx;
-    this.musicOffset =
-      elapsed > 0 && elapsed < deckToStop.effectiveEnd - 0.5 ? elapsed : 0;
+    this.saveActiveDeckOffset();
 
     this.clearCrossfadeMonitor();
     this.rampMusicGain(SILENT_GAIN, fadeOutSec);
@@ -602,20 +838,21 @@ class AudioManager {
     this.unlocked = true;
     this.userMuted = false;
 
+    const pl = this.getPlaylist(this.activePlaylist);
     const launch = () => {
       if (!this.unlocked || this.userMuted) return;
       const destGain = this.hasActiveMedia() ? DUCKED_GAIN : TARGET_GAIN;
       this.startBufferPlayback(destGain, 2.8);
     };
 
-    if (this.trackBuffers[this.currentTrackIdx]) {
+    if (pl.buffers[pl.currentTrackIdx]) {
       if (ctx.state !== 'running') {
         ctx.resume().then(launch).catch(launch);
       } else {
         launch();
       }
     } else {
-      this.ensureTrackDecoded(this.currentTrackIdx).then(() => {
+      this.ensureTrackDecoded(pl.currentTrackIdx, this.activePlaylist).then(() => {
         if (ctx.state !== 'running') {
           ctx.resume().then(launch).catch(launch);
         } else {
@@ -631,13 +868,14 @@ class AudioManager {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
+    const pl = this.getPlaylist(this.activePlaylist);
     if (this.userMuted) {
       this.userMuted = false;
       const destGain = this.hasActiveMedia() ? DUCKED_GAIN : TARGET_GAIN;
-      if (this.trackBuffers[this.currentTrackIdx]) {
+      if (pl.buffers[pl.currentTrackIdx]) {
         this.startBufferPlayback(destGain, 0.85);
       } else {
-        this.ensureTrackDecoded(this.currentTrackIdx).then(() => {
+        this.ensureTrackDecoded(pl.currentTrackIdx, this.activePlaylist).then(() => {
           if (!this.userMuted) this.startBufferPlayback(destGain, 0.85);
         });
       }
@@ -667,7 +905,7 @@ class AudioManager {
       }
       if (this.isMusicRunning) {
         this.rampMusicGain(DUCKED_GAIN, 0.38);
-      } else if (this.trackBuffers[this.currentTrackIdx]) {
+      } else if (this.getPlaylist().buffers[this.getPlaylist().currentTrackIdx]) {
         this.startBufferPlayback(DUCKED_GAIN, 0.38);
       }
     }
@@ -684,7 +922,7 @@ class AudioManager {
     }
     if (this.isMusicRunning) {
       this.rampMusicGain(TARGET_GAIN, 1.05);
-    } else if (this.trackBuffers[this.currentTrackIdx]) {
+    } else if (this.getPlaylist().buffers[this.getPlaylist().currentTrackIdx]) {
       this.startBufferPlayback(TARGET_GAIN, 1.05);
     }
     this.emit();
@@ -717,7 +955,7 @@ class AudioManager {
       }
       if (this.isMusicRunning) {
         this.rampMusicGain(DUCKED_GAIN, 0.4);
-      } else if (this.trackBuffers[this.currentTrackIdx]) {
+      } else if (this.getPlaylist().buffers[this.getPlaylist().currentTrackIdx]) {
         this.startBufferPlayback(DUCKED_GAIN, 0.4);
       }
     }
@@ -734,7 +972,7 @@ class AudioManager {
     }
     if (this.isMusicRunning) {
       this.rampMusicGain(TARGET_GAIN, 1.0);
-    } else if (this.trackBuffers[this.currentTrackIdx]) {
+    } else if (this.getPlaylist().buffers[this.getPlaylist().currentTrackIdx]) {
       this.startBufferPlayback(TARGET_GAIN, 1.0);
     }
     this.emit();

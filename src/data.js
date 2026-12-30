@@ -13,8 +13,8 @@ const asset = (relativePath) => {
 
 // Основные настройки сайта, дат и аудио
 export const CONFIG = {
-  pinCode: '2626',
-  pinHint: 'наше число дважды',
+  pinCode: '1608',
+  pinHint: '',
   headphonesLabel: 'Надень наушники',
   pinTitle: 'Введи код',
   pinError: 'Не угадала, попробуй ещё',
@@ -32,6 +32,11 @@ export const CONFIG = {
     asset('audio/mayot.mp3'),
     asset('audio/Pretty Scream feat. MAYOT - Ты.mp3'),
   ],
+  nyMusicTracks: [
+    asset('audio/ny-last-christmas.mp3'),
+    asset('audio/ny-2027.mp3'),
+  ],
+  tabCrossfadeSec: 2.0,
   bgMusicCrossfadeSec: 8.5,
   bgMusicTargetVolume: 0.85,
   bgMusicDuckedVolume: 0.018,
@@ -386,4 +391,152 @@ export const COUPON = {
 export const FOOTER = {
   text: 'Первый год позади · дальше — только больше',
   backToTop: 'Наверх',
+};
+
+// Контент новогодней вкладки «2027» (легко править любой текст прямо здесь)
+export const NY_2027 = {
+  tabYearLabel: 'Наш год',
+  tabNyLabel: '2027',
+  targetDateISO: '2027-01-01T00:00:00+03:00',
+  eyebrow: '31 декабря 2026 · Москва',
+  title: '2027',
+  subtitle: 'Встречаем наш первый Новый год вместе',
+  countdownLabel: 'До Нового 2027 года',
+  celebrationBadge: 'С Новым 2027 годом',
+  celebrationSubtitle: 'Пусть он будет ещё теплее и счастливее',
+  scrollHint: 'Листай вниз',
+
+  // Замок до полуночи (1 января 2027 · 00:00 по Москве)
+  lock: {
+    eyebrow: 'До полуночи',
+    title: 'Откроется в полночь',
+    subtitle:
+      '1 января · 00:00 по Москве — новогоднее письмо, кружочек, кадры декабря, наши планы и купон',
+  },
+
+  // Новогоднее письмо
+  letter: {
+    eyebrow: 'Новогоднее письмо',
+    heading: 'В новый год — с тобой',
+    paragraphs: [
+      'Маленькая моя! Поздравляю тебя с Новым годом)) ну или гадом)) ахахххаха, я вот понял, что провёл **ВЕСЬ 2026** с тобой)) от начала и до конца))) и мне эта мысль понравилась)',
+      'Помню, в прошлый Новый год снимал тебе кружочки, и ты мне снимала)) потом ты обрадовалась, что тебе на айфон хватает денег))..',
+      'Мне очень понравился этот год с тобой, и ваще год получился (тьфу-тьфу-тьфу) очень неплохим. И **я беру тебя в 2027!**',
+    ],
+    ps: 'p.s. я тебя и в 2027 сьеееееемммм))))',
+    sign: 'Твоя паренность · 01.01.2027',
+  },
+
+  // Новогодний кружочек (после письма, перед кадрами декабря)
+  circleVideo: {
+    id: 'ny-circle',
+    type: 'video',
+    isCircle: true,
+    src: asset('media/ny/circle.mp4'),
+    poster: asset('media/ny/circle-poster.webp'),
+    eyebrow: 'Лично для тебя',
+    heading: 'Новогодний кружочек',
+    caption: 'Нажми, чтобы включить — музыка сама мягко приглушится',
+  },
+
+  // Кадры декабря (2 фото перед планами)
+  decemberPhotos: {
+    eyebrow: 'Декабрь 2026',
+    heading: 'Кадры декабря',
+    items: [
+      {
+        id: 'ny-dec-01',
+        type: 'image',
+        src: asset('media/ny/01.webp'),
+        objectPosition: '50% 55%',
+        caption: '',
+      },
+      {
+        id: 'ny-dec-02',
+        type: 'image',
+        src: asset('media/ny/02.webp'),
+        objectPosition: '50% 25%',
+        caption: '',
+      },
+    ],
+  },
+
+  // Интерактивный список планов (выбор сохраняется в телефоне, кнопка отправляет список в Telegram)
+  plans: {
+    eyebrow: 'Наметили вместе',
+    heading: 'Наши планы на 2027',
+    subtitle: 'Отметь, что ждёшь больше всего — или отправь весь список сразу',
+    sendSelectedLabel: 'Отправить выбранное',
+    sendAllLabel: 'Отправить планы в Telegram',
+    sentHint: 'Выбрано',
+    telegramUsername: 'ililili_ya',
+    telegramPrefix: 'Наши планы на 2027:\n',
+    items: [
+      {
+        id: 'dream-island',
+        icon: 'FerrisWheel',
+        text: 'Сходить в Остров Мечты на открытые горки вместе',
+      },
+      {
+        id: 'gum-rink',
+        icon: 'Snowflake',
+        text: 'Покататься на катке в ГУМе',
+      },
+      {
+        id: 'sunset',
+        icon: 'Sunrise',
+        text: 'Встретить рассвет или закат вместе',
+      },
+      {
+        id: 'photos',
+        icon: 'Camera',
+        text: 'Собрать ещё сотню смешных фоток',
+      },
+      {
+        id: 'calm',
+        icon: 'HeartHandshake',
+        text: 'Меньше спорить из-за ерунды',
+      },
+      {
+        id: 'home',
+        icon: 'Home',
+        text: 'Сходить ко мне домой))',
+      },
+      {
+        id: 'far-trip',
+        icon: 'Compass',
+        text: 'Съездить погулять куда-нибудь далеко',
+      },
+      {
+        id: 'talk-more',
+        icon: 'MessageCircleHeart',
+        text: 'Общаться, смеяться, болтать в разы больше!!',
+      },
+    ],
+  },
+
+  // Новогодний скретч-купон №2
+  coupon: {
+    eyebrow: 'НОВОГОДНИЙ БОНУС · 2027',
+    title: 'Любое твоё желание',
+    subtitle: 'всё, что захочешь в этом году))',
+    ps: 'действует весь 2027',
+    scratchHint: 'Сотри пальцем',
+    telegramUsername: 'ililili_ya',
+    activateLabel: 'Активировать в Telegram',
+    telegramText: 'Активирую новогодний купон на любое моё желание))',
+  },
+
+  // Капсула времени до следующей годовщины
+  capsule: {
+    eyebrow: 'Капсула времени',
+    date: '26 декабря 2027',
+    title: 'Откроем ровно через год',
+    text: 'Если мы читаем это спустя ещё один год — надеюсь, у нас стало только больше поводов обниматься, смеяться и беситься друг другом. И я тебя люблююююююююююю💋💋💋',
+  },
+
+  footer: {
+    text: 'С новым 2027 годом · пусть он будет нашим',
+    backToTop: 'Наверх',
+  },
 };

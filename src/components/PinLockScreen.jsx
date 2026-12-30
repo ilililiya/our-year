@@ -30,6 +30,7 @@ export default function PinLockScreen({ onUnlock }) {
   useEffect(() => {
     // Заранее начинаем загрузку mp3 и декодирование hero-фото, чтобы разблокировка прошла мгновенно
     audioManager.prefetchMusic();
+    audioManager.preloadSfx();
     const img = new Image();
     img.decoding = 'async';
     img.src = CONFIG.heroPhotoSrc;
@@ -85,9 +86,8 @@ export default function PinLockScreen({ onUnlock }) {
           triggerError();
         }
       } else {
-        // На первых цифрах заранее разблокируем AudioContext и запускаем декодирование mp3
+        // Звук нажатия уже сыгран на pointerdown
         audioManager.primeOnUserGesture();
-        audioManager.playSfx('tap');
       }
     },
     [isUnlocking, onUnlock, triggerError]
@@ -95,7 +95,6 @@ export default function PinLockScreen({ onUnlock }) {
 
   const handleDelete = useCallback(() => {
     if (isUnlocking) return;
-    audioManager.playSfx('tap');
     setErrorMsg('');
     const next = digitsRef.current.slice(0, -1);
     digitsRef.current = next;
@@ -155,7 +154,9 @@ export default function PinLockScreen({ onUnlock }) {
         >
           {CONFIG.pinTitle}
         </motion.h1>
-        <p className="mt-2.5 text-[13px] text-[#8C877E]">{CONFIG.pinHint}</p>
+        {CONFIG.pinHint ? (
+          <p className="mt-2.5 text-[13px] text-[#8C877E]">{CONFIG.pinHint}</p>
+        ) : null}
 
         {/* 4 точки-индикатора */}
         <motion.div
@@ -232,7 +233,11 @@ export default function PinLockScreen({ onUnlock }) {
               <HapticButton
                 key="delete"
                 haptic="light"
-                onPointerDown={() => setPressedKey('delete')}
+                onPointerDown={() => {
+                  setPressedKey('delete');
+                  audioManager.primeOnUserGesture();
+                  audioManager.playSfx('tap');
+                }}
                 onPointerUp={() => setPressedKey(null)}
                 onPointerCancel={() => setPressedKey(null)}
                 onPointerLeave={() => setPressedKey(null)}
@@ -254,6 +259,7 @@ export default function PinLockScreen({ onUnlock }) {
               onPointerDown={() => {
                 setPressedKey(key);
                 audioManager.primeOnUserGesture();
+                if (digitsRef.current.length < 3) audioManager.playSfx('tap');
               }}
               onPointerUp={() => setPressedKey(null)}
               onPointerCancel={() => setPressedKey(null)}

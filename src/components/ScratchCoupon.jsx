@@ -13,7 +13,7 @@ const GRID_COLS = 16;
 const GRID_ROWS = 10;
 const GRID_TOTAL = GRID_COLS * GRID_ROWS;
 
-export default function ScratchCoupon() {
+export default function ScratchCoupon({ coupon = COUPON }) {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const sizeRef = useRef({ width: 340, height: 272 });
@@ -74,8 +74,8 @@ export default function ScratchCoupon() {
     ctx.font = '400 22px "Cormorant Garamond", Georgia, serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(COUPON.scratchHint, rect.width / 2, rect.height / 2);
-  }, []);
+    ctx.fillText(coupon.scratchHint, rect.width / 2, rect.height / 2);
+  }, [coupon.scratchHint]);
 
   useEffect(() => {
     paintCover();
@@ -219,10 +219,10 @@ export default function ScratchCoupon() {
     lastMidRef.current = null;
   };
 
-  const cleanUsername = (COUPON.telegramUsername || CONFIG.telegramUsername || '')
+  const cleanUsername = (coupon.telegramUsername || CONFIG.telegramUsername || '')
     .trim()
     .replace(/^@+/, '');
-  const encodedText = encodeURIComponent(COUPON.telegramText);
+  const encodedText = encodeURIComponent(coupon.telegramText);
   const telegramHref = cleanUsername
     ? `https://t.me/${encodeURIComponent(cleanUsername)}?text=${encodedText}`
     : `https://t.me/share/url?url=&text=${encodedText}`;
@@ -246,15 +246,15 @@ export default function ScratchCoupon() {
           className="flex h-full w-full flex-col items-center justify-center px-6 text-center will-change-transform"
         >
           <span className="text-[11px] uppercase tracking-[0.22em] text-[#B85C5C]">
-            {COUPON.eyebrow}
+            {coupon.eyebrow}
           </span>
           <h4 className="mt-2.5 font-serif text-[30px] font-normal leading-[1.08] tracking-[-0.015em] text-[#F3EFE6]">
-            {COUPON.title}
+            {coupon.title}
           </h4>
           <p className="mt-1.5 font-serif text-[20px] font-light italic text-[#F3EFE6]/80">
-            {COUPON.subtitle}
+            {coupon.subtitle}
           </p>
-          <p className="mt-2.5 text-[12px] tracking-[0.14em] text-[#8C877E]">{COUPON.ps}</p>
+          <p className="mt-2.5 text-[12px] tracking-[0.14em] text-[#8C877E]">{coupon.ps}</p>
 
           {/* Аккуратная стеклянная кнопка активации купона в Telegram */}
           <motion.a
@@ -274,7 +274,7 @@ export default function ScratchCoupon() {
             className="liquid-glass mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-full border-[#B85C5C]/35 px-5 py-2 text-[13px] font-medium text-[#F3EFE6] transition-colors hover:border-[#B85C5C]/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C]"
           >
             <Send className="h-3.5 w-3.5 text-[#B85C5C]" strokeWidth={1.7} />
-            <span>{COUPON.activateLabel}</span>
+            <span>{coupon.activateLabel}</span>
           </motion.a>
         </motion.div>
 
