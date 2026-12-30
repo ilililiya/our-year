@@ -82,12 +82,8 @@ export default function PinLockScreen({ onUnlock }) {
             onUnlock();
           }, 240);
         } else {
-          audioManager.primeOnUserGesture();
           triggerError();
         }
-      } else {
-        // Звук нажатия уже сыгран на pointerdown
-        audioManager.primeOnUserGesture();
       }
     },
     [isUnlocking, onUnlock, triggerError]
@@ -258,7 +254,7 @@ export default function PinLockScreen({ onUnlock }) {
               haptic={digits.length < 3 ? 'light' : 'none'}
               onPointerDown={() => {
                 setPressedKey(key);
-                audioManager.primeOnUserGesture();
+                audioManager.primeOnUserGesture({ deferMusicDecode: digitsRef.current.length < 2 });
                 if (digitsRef.current.length < 3) audioManager.playSfx('tap');
               }}
               onPointerUp={() => setPressedKey(null)}

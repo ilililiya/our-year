@@ -96,6 +96,8 @@ class AudioManager {
 
     this.sfxBuffers = {};
     this.sfxLoading = false;
+    this.musicDecodeTimer = null;
+    this.iosSessionConfigured = false;
 
     this.unlocked = false;
     this.userMuted = false;
@@ -154,6 +156,8 @@ class AudioManager {
   }
 
   configureIosAudioSession() {
+    if (this.iosSessionConfigured) return;
+    this.iosSessionConfigured = true;
     try {
       if (typeof navigator !== 'undefined' && navigator.audioSession) {
         navigator.audioSession.type = 'playback';
@@ -334,12 +338,25 @@ class AudioManager {
     });
   }
 
-  primeOnUserGesture() {
+  primeOnUserGesture({ deferMusicDecode = true } = {}) {
     const ctx = this.ensureContext();
     if (!ctx) return;
-    this.unlockContextWithSilentBuffer(ctx);
+    if (ctx.state !== 'running') {
+      this.unlockContextWithSilentBuffer(ctx);
+    }
     this.preloadSfx();
-    this.ensureTrackDecoded(0, this.activePlaylist);
+    if (deferMusicDecode) {
+      // Не грузим аудиопоток тяжёлым декодированием 4.4 МБ MP3 в тот же кадр,
+      // когда играет звук нажатия клавиши ПИН-кода.
+      if (!this.musicDecodeTimer && !this.getPlaylist(this.activePlaylist).buffers[0]) {
+        this.musicDecodeTimer = setTimeout(() => {
+          this.musicDecodeTimer = null;
+          this.ensureTrackDecoded(0, this.activePlaylist);
+        }, 120);
+      }
+    } else {
+      this.ensureTrackDecoded(0, this.activePlaylist);
+    }
   }
 
   rampMusicGain(targetGain, durationSec, startFrom = null) {
