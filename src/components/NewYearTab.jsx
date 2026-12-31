@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowDown,
@@ -23,10 +24,13 @@ import {
   triggerLightHaptic,
   triggerMediumHaptic,
   triggerRevealHaptic,
+  triggerSuccessHaptic,
 } from '../utils/haptics.js';
+import { lockBodyScroll } from '../utils/scrollLock.js';
 import { OutlineHeart, SectionDivider } from './Accents.jsx';
 import CircleVideo from './CircleVideo.jsx';
 import HapticButton from './HapticButton.jsx';
+import MidnightSparks from './MidnightSparks.jsx';
 import RollingDigits from './RollingDigits.jsx';
 import ScratchCoupon from './ScratchCoupon.jsx';
 import SnowOverlay from './SnowOverlay.jsx';
@@ -113,19 +117,27 @@ function loadSavedPlans() {
   }
 }
 
-const NewYearCountdown = memo(function NewYearCountdown({ state, prefersReduced }) {
+const NewYearCountdown = memo(function NewYearCountdown({
+  state,
+  prefersReduced,
+  onReplaySparks,
+}) {
   if (state.isNewYear) {
     return (
       <div className="mt-8 flex flex-col items-center text-center">
-        <motion.div
+        <HapticButton
+          haptic="none"
+          onClick={onReplaySparks}
+          aria-label="Запустить новогодние искорки"
           initial={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
+          whileTap={prefersReduced ? undefined : { scale: 0.95 }}
           transition={{ duration: prefersReduced ? 0.2 : 0.6, ease: [0.22, 1, 0.36, 1] }}
-          className="liquid-glass-accent inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-medium tracking-[0.04em] text-[#F3EFE6]"
+          className="liquid-glass-accent inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-medium tracking-[0.04em] text-[#F3EFE6] transition-colors hover:border-[#B85C5C]/55 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C]"
         >
           <Snowflake className="h-4 w-4 text-[#B85C5C]" strokeWidth={1.6} />
           <span>{NY_2027.celebrationBadge}</span>
-        </motion.div>
+        </HapticButton>
         <p className="mt-3 text-[13.5px] font-light text-[#F3EFE6]/70">
           {NY_2027.celebrationSubtitle}
         </p>
@@ -185,12 +197,126 @@ const NewYearCountdown = memo(function NewYearCountdown({ state, prefersReduced 
   );
 });
 
+function HugBottomSheet({ open, onClose, telegramHref, prefersReduced }) {
+  useEffect(() => {
+    if (!open) return;
+    const unlockScroll = lockBodyScroll();
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      unlockScroll();
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, onClose]);
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <div
+          key="ny-hug-sheet-root"
+          className="fixed inset-0 z-[75] flex items-end justify-center"
+        >
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            onClick={onClose}
+            aria-hidden="true"
+            className="fixed inset-0 overscroll-contain bg-[#0B0B0C]/70"
+          />
+
+          <motion.div
+            initial={prefersReduced ? { opacity: 0 } : { y: '100%' }}
+            animate={prefersReduced ? { opacity: 1 } : { y: 0 }}
+            exit={
+              prefersReduced
+                ? { opacity: 0, transition: { duration: 0.18 } }
+                : { y: '100%', transition: { duration: 0.26, ease: [0.32, 0.72, 0, 1] } }
+            }
+            transition={
+              prefersReduced
+                ? { duration: 0.2 }
+                : { type: 'spring', bounce: 0, duration: 0.38 }
+            }
+            className="relative z-[76] mx-auto w-full max-w-[430px] will-change-transform"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="ny-hug-sheet-title"
+              className="liquid-glass-sheet w-full rounded-t-[28px] px-6 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-3"
+            >
+              <div
+                className="mx-auto mb-5 h-[5px] w-10 rounded-full bg-[#F3EFE6]/25"
+                aria-hidden="true"
+              />
+
+              <div className="flex items-center gap-3">
+                <span
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#B85C5C]/30 bg-[#B85C5C]/15 text-[#B85C5C]"
+                  aria-hidden="true"
+                >
+                  <HeartHandshake className="h-[18px] w-[18px]" strokeWidth={1.5} />
+                </span>
+                <h4
+                  id="ny-hug-sheet-title"
+                  className="font-serif text-[28px] font-light leading-[1.15] tracking-[-0.01em] text-[#F3EFE6]"
+                >
+                  {NY_2027.hug.sheetTitle}
+                </h4>
+              </div>
+
+              <p className="mt-5 text-[16px] font-light leading-[1.72] text-[#F3EFE6]/90">
+                {NY_2027.hug.sheetText}
+              </p>
+
+              <div className="mt-7 flex flex-col gap-2.5">
+                <a
+                  href={telegramHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    triggerMediumHaptic();
+                    audioManager.playSfx('tap');
+                  }}
+                  className="liquid-glass-accent flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full text-[14px] font-medium text-[#F3EFE6] transition-colors hover:border-[#B85C5C]/65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C]"
+                >
+                  <Send className="h-3.5 w-3.5 text-[#B85C5C]" strokeWidth={1.7} />
+                  <span>{NY_2027.hug.telegramLabel}</span>
+                </a>
+
+                <HapticButton
+                  haptic="none"
+                  onClick={onClose}
+                  whileTap={prefersReduced ? undefined : { scale: 0.97 }}
+                  transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
+                  className="liquid-glass-subtle flex min-h-[48px] w-full cursor-pointer items-center justify-center rounded-full text-[14px] font-medium text-[#F3EFE6]/85 transition-colors hover:border-[#F3EFE6]/20 hover:text-[#F3EFE6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C]"
+                >
+                  {NY_2027.hug.closeLabel}
+                </HapticButton>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+}
+
 export default function NewYearTab({ onOpenLightbox }) {
   const prefersReduced = useReducedMotion();
   const triggerEasterEgg = useEasterEgg();
   const previewUnlocked = useMemo(isNyPreviewEnabled, []);
   const [countdown, setCountdown] = useState(computeCountdown);
   const [selectedIds, setSelectedIds] = useState(loadSavedPlans);
+  const [sparksSeq, setSparksSeq] = useState(0);
+  const [hugSheetOpen, setHugSheetOpen] = useState(false);
 
   const isUnlocked = countdown.isNewYear || previewUnlocked;
   const wasLockedRef = useRef(!isUnlocked);
@@ -259,14 +385,39 @@ export default function NewYearTab({ onOpenLightbox }) {
     };
   }, []);
 
-  // Тактильный и звуковой отклик ровно в момент живого открытия замка в полночь
+  // Тактильный, звуковой и визуальный отклик ровно в момент живого открытия замка в полночь
   useEffect(() => {
     if (countdown.isNewYear && wasLockedRef.current) {
       wasLockedRef.current = false;
       audioManager.playSfx('reveal');
       triggerRevealHaptic();
+      setSparksSeq((n) => n + 1);
     }
   }, [countdown.isNewYear]);
+
+  const handleReplaySparks = useCallback(() => {
+    triggerLightHaptic();
+    audioManager.playSfx('reveal');
+    setSparksSeq((n) => n + 1);
+  }, []);
+
+  const handleOpenHugSheet = useCallback(() => {
+    triggerSuccessHaptic();
+    audioManager.playSfx('reveal');
+    setSparksSeq((n) => n + 1);
+    setHugSheetOpen(true);
+  }, []);
+
+  const handleCloseHugSheet = useCallback(() => {
+    triggerLightHaptic();
+    setHugSheetOpen(false);
+  }, []);
+
+  const telegramHugHref = useMemo(() => {
+    const cleanUsername = (CONFIG.telegramUsername || 'ililili_ya').trim().replace(/^@+/, '');
+    const encoded = encodeURIComponent(NY_2027.hug.telegramText);
+    return `https://t.me/${encodeURIComponent(cleanUsername)}?text=${encoded}`;
+  }, []);
 
   const togglePlan = useCallback((planId) => {
     triggerLightHaptic();
@@ -325,6 +476,8 @@ export default function NewYearTab({ onOpenLightbox }) {
     <div className="relative min-h-[100svh] w-full overflow-x-clip bg-[#0B0B0C]">
       {/* Тихий, почти невесомый снег на новогодней вкладке (и до, и после полуночи) */}
       <SnowOverlay />
+      {/* Праздничные новогодние искорки в полночь и по нажатию */}
+      <MidnightSparks triggerSeq={sparksSeq} />
 
       {/* 1. Новогодний Hero с обратным отсчётом */}
       <section className="relative z-20 flex min-h-[92svh] flex-col items-center justify-center px-5 pb-12 pt-[max(5.5rem,env(safe-area-inset-top))] text-center">
@@ -346,7 +499,20 @@ export default function NewYearTab({ onOpenLightbox }) {
         >
           <div className="inline-flex items-center gap-2 rounded-full border border-[#F3EFE6]/10 bg-[#F3EFE6]/[0.04] px-3.5 py-1.5 text-[11px] uppercase tracking-[0.2em] text-[#8C877E]">
             <Snowflake className="h-3.5 w-3.5 text-[#B85C5C]" strokeWidth={1.6} />
-            <span>{NY_2027.eyebrow}</span>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={countdown.isNewYear ? 'ny-date-after' : 'ny-date-before'}
+                initial={{ opacity: 0, y: prefersReduced ? 0 : 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: prefersReduced ? 0 : -4 }}
+                transition={{
+                  duration: prefersReduced ? 0.12 : 0.28,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+              >
+                {countdown.isNewYear ? NY_2027.celebrationEyebrow : NY_2027.eyebrow}
+              </motion.span>
+            </AnimatePresence>
           </div>
 
           <h1 className="tabular-nums mt-5 font-serif text-[clamp(5.2rem,28vw,7.4rem)] font-light leading-[0.86] tracking-[-0.04em] text-[#F3EFE6]">
@@ -357,7 +523,11 @@ export default function NewYearTab({ onOpenLightbox }) {
             {NY_2027.subtitle}
           </p>
 
-          <NewYearCountdown state={countdown} prefersReduced={prefersReduced} />
+          <NewYearCountdown
+            state={countdown}
+            prefersReduced={prefersReduced}
+            onReplaySparks={handleReplaySparks}
+          />
 
           <motion.div
             initial={{ opacity: 0 }}
@@ -684,9 +854,42 @@ export default function NewYearTab({ onOpenLightbox }) {
                   {NY_2027.capsule.text}
                 </p>
               </motion.section>
+
+              {/* 7. Кнопка обнимашек в новогоднюю ночь */}
+              <motion.section
+                initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.08 }}
+                transition={{ duration: prefersReduced ? 0.2 : 0.5, ease: [0.32, 0.72, 0, 1] }}
+                className="mt-12 flex flex-col items-center text-center"
+              >
+                <p className="text-[11px] uppercase tracking-[0.22em] text-[#8C877E]">
+                  {NY_2027.hug.eyebrow}
+                </p>
+                <HapticButton
+                  haptic="none"
+                  onClick={handleOpenHugSheet}
+                  whileTap={prefersReduced ? undefined : { scale: 0.96 }}
+                  transition={{ type: 'spring', bounce: 0, duration: 0.16 }}
+                  className="liquid-glass-accent mt-3.5 inline-flex min-h-[50px] cursor-pointer items-center gap-2.5 rounded-full px-6 py-3 text-[14.5px] font-medium text-[#F3EFE6] transition-colors hover:border-[#B85C5C]/65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C]"
+                >
+                  <HeartHandshake className="h-[18px] w-[18px] text-[#B85C5C]" strokeWidth={1.6} />
+                  <span>{NY_2027.hug.buttonLabel}</span>
+                </HapticButton>
+                <p className="mt-2.5 text-[12.5px] font-light text-[#8C877E]">
+                  {NY_2027.hug.hint}
+                </p>
+              </motion.section>
             </motion.div>
           )}
         </AnimatePresence>
+
+        <HugBottomSheet
+          open={hugSheetOpen}
+          onClose={handleCloseHugSheet}
+          telegramHref={telegramHugHref}
+          prefersReduced={prefersReduced}
+        />
 
         {/* Финальная подпись */}
         <footer className="mt-16 flex flex-col items-center text-center">

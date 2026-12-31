@@ -147,6 +147,7 @@ class AudioManager {
       muted: this.userMuted,
       isPlaying: this.isMusicRunning && !this.userMuted,
       playlist: this.activePlaylist,
+      trackIdx: this.getPlaylist(this.activePlaylist)?.currentTrackIdx ?? 0,
     };
   }
 

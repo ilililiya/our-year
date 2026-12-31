@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { BONUS_ITEMS, DYNAMIC_ISLAND, easterEggs } from './data.js';
+import { BONUS_ITEMS, DYNAMIC_ISLAND, NY_2027, easterEggs } from './data.js';
 import { audioManager } from './utils/audioManager.js';
 import { EasterEggContext } from './utils/easterEggContext.js';
 import { triggerLightHaptic } from './utils/haptics.js';
@@ -62,9 +62,11 @@ export default function App() {
   const [lightboxState, setLightboxState] = useState({ items: [], index: null, trackViewed: false });
   const [syncedArchivePos, setSyncedArchivePos] = useState(null);
   const [grainUrl, setGrainUrl] = useState('');
-  const [eggState, setEggState] = useState({ visible: false, index: -1, seq: 0 });
+  const [eggState, setEggState] = useState({ visible: false, text: '', seq: 0 });
   const continuationRef = useRef(null);
   const eggTimerRef = useRef(null);
+  const trackNoticeTimerRef = useRef(null);
+  const eggIndexRef = useRef({ year: -1, ny2027: -1 });
   const tabScrollRef = useRef({ year: 0, ny2027: 0 });
 
   const markItemViewed = useCallback((itemId) => {
@@ -86,6 +88,7 @@ export default function App() {
     setGrainUrl(createFilmGrainDataUrl());
     return () => {
       if (eggTimerRef.current) clearTimeout(eggTimerRef.current);
+      if (trackNoticeTimerRef.current) clearTimeout(trackNoticeTimerRef.current);
     };
   }, []);
 
@@ -99,20 +102,59 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [unlocked]);
 
+  const showCustomIslandNotice = useCallback((text, durationMs = 2600) => {
+    if (!text) return;
+    if (eggTimerRef.current) {
+      clearTimeout(eggTimerRef.current);
+    }
+
+    setEggState((prev) => ({
+      visible: true,
+      text,
+      seq: prev.seq + 1,
+    }));
+
+    eggTimerRef.current = setTimeout(() => {
+      setEggState((prev) => ({ ...prev, visible: false }));
+      eggTimerRef.current = null;
+    }, durationMs);
+  }, []);
+
   const handleSelectTab = useCallback(
     (nextTab) => {
       if (nextTab === activeTab) return;
+      if (trackNoticeTimerRef.current) {
+        clearTimeout(trackNoticeTimerRef.current);
+        trackNoticeTimerRef.current = null;
+      }
+
       tabScrollRef.current[activeTab] = window.scrollY || 0;
       setLightboxState((prev) => (prev.index !== null ? { ...prev, index: null } : prev));
       setActiveTab(nextTab);
       audioManager.switchPlaylist(nextTab);
 
-      if (nextTab === 'ny2027' && hasUnseenNy) {
-        setHasUnseenNy(false);
-        try {
-          window.localStorage.setItem(NY_SEEN_STORAGE_KEY, '1');
-        } catch {
-          // Игнорируем в приватном режиме
+      if (nextTab === 'ny2027') {
+        if (hasUnseenNy) {
+          setHasUnseenNy(false);
+          try {
+            window.localStorage.setItem(NY_SEEN_STORAGE_KEY, '1');
+          } catch {
+            // Игнорируем в приватном режиме
+          }
+        }
+
+        const audioState = audioManager.getState();
+        if (!audioState.muted) {
+          const title =
+            NY_2027.trackTitles?.[audioState.trackIdx] || NY_2027.trackTitles?.[0];
+          if (title) {
+            trackNoticeTimerRef.current = setTimeout(() => {
+              trackNoticeTimerRef.current = null;
+              if (!audioManager.getState().muted) {
+                showCustomIslandNotice(`Сейчас играет: ${title}`, 2600);
+              }
+            }, 380);
+          }
         }
       }
 
@@ -121,34 +163,34 @@ export default function App() {
         window.scrollTo({ top: restoreY, behavior: 'auto' });
       });
     },
-    [activeTab, hasUnseenNy]
+    [activeTab, hasUnseenNy, showCustomIslandNotice]
   );
 
   const triggerEasterEgg = useCallback(() => {
-    if (!easterEggs.length) return;
+    const pool = activeTab === 'ny2027' ? NY_2027.easterEggs : easterEggs;
+    if (!pool?.length) return;
+    if (trackNoticeTimerRef.current) {
+      clearTimeout(trackNoticeTimerRef.current);
+      trackNoticeTimerRef.current = null;
+    }
+
     triggerLightHaptic();
     audioManager.playSfx('island');
 
-    if (eggTimerRef.current) {
-      clearTimeout(eggTimerRef.current);
-    }
-
-    setEggState((prev) => ({
-      visible: true,
-      index: (prev.index + 1) % easterEggs.length,
-      seq: prev.seq + 1,
-    }));
-
-    eggTimerRef.current = setTimeout(() => {
-      setEggState((prev) => ({ ...prev, visible: false }));
-      eggTimerRef.current = null;
-    }, DYNAMIC_ISLAND.autoHideMs);
-  }, []);
+    const key = activeTab === 'ny2027' ? 'ny2027' : 'year';
+    const nextIdx = (eggIndexRef.current[key] + 1) % pool.length;
+    eggIndexRef.current[key] = nextIdx;
+    showCustomIslandNotice(pool[nextIdx], DYNAMIC_ISLAND.autoHideMs);
+  }, [activeTab, showCustomIslandNotice]);
 
   const dismissEasterEgg = useCallback(() => {
     if (eggTimerRef.current) {
       clearTimeout(eggTimerRef.current);
       eggTimerRef.current = null;
+    }
+    if (trackNoticeTimerRef.current) {
+      clearTimeout(trackNoticeTimerRef.current);
+      trackNoticeTimerRef.current = null;
     }
     triggerLightHaptic();
     setEggState((prev) => ({ ...prev, visible: false }));
@@ -218,8 +260,8 @@ export default function App() {
             />
             <DynamicIsland
               activeEgg={
-                eggState.visible && eggState.index >= 0
-                  ? { text: easterEggs[eggState.index], seq: eggState.seq }
+                eggState.visible && eggState.text
+                  ? { text: eggState.text, seq: eggState.seq }
                   : null
               }
               onDismiss={dismissEasterEgg}
