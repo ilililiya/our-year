@@ -27,11 +27,13 @@ import {
 import { OutlineHeart, SectionDivider } from './Accents.jsx';
 import CircleVideo from './CircleVideo.jsx';
 import HapticButton from './HapticButton.jsx';
+import RollingDigits from './RollingDigits.jsx';
 import ScratchCoupon from './ScratchCoupon.jsx';
 import SnowOverlay from './SnowOverlay.jsx';
 
 const PLANS_STORAGE_KEY = 'our_year_ny2027_plans';
 const VALID_PLAN_IDS = new Set(NY_2027.plans.items.map((item) => item.id));
+const NY_TARGET_MS = new Date(NY_2027.targetDateISO).getTime();
 
 const PLAN_ICONS = {
   FerrisWheel,
@@ -68,9 +70,8 @@ function renderFormattedText(text) {
 }
 
 function computeCountdown() {
-  const target = new Date(NY_2027.targetDateISO).getTime();
   const now = Date.now();
-  const diff = target - now;
+  const diff = NY_TARGET_MS - now;
 
   if (diff <= 0) {
     return {
@@ -82,7 +83,7 @@ function computeCountdown() {
     };
   }
 
-  const totalSeconds = Math.floor(diff / 1000);
+  const totalSeconds = Math.ceil(diff / 1000);
   return {
     isNewYear: false,
     days: Math.floor(totalSeconds / 86400),
@@ -166,25 +167,13 @@ const NewYearCountdown = memo(function NewYearCountdown({ state, prefersReduced 
             key={cell.id}
             className="liquid-glass-float flex flex-col items-center justify-center rounded-2xl px-1.5 py-3 text-center"
           >
-            <div className="relative flex h-[24px] w-full items-center justify-center overflow-hidden">
-              {prefersReduced ? (
-                <span className="tabular-nums text-[22px] font-medium leading-none tracking-[-0.02em] text-[#F3EFE6]">
-                  {cell.value}
-                </span>
-              ) : (
-                <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.span
-                    key={cell.value}
-                    initial={{ opacity: 0, y: 7 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -7 }}
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                    className="tabular-nums block text-[22px] font-medium leading-none tracking-[-0.02em] text-[#F3EFE6]"
-                  >
-                    {cell.value}
-                  </motion.span>
-                </AnimatePresence>
-              )}
+            <div className="relative flex h-[26px] w-full items-center justify-center">
+              <RollingDigits
+                value={cell.value}
+                direction="down"
+                prefersReduced={prefersReduced}
+                className="text-[22px] font-medium leading-none tracking-[-0.02em] text-[#F3EFE6]"
+              />
             </div>
             <span className="mt-1.5 text-[11px] leading-none text-[#8C877E]">
               {cell.label}
@@ -206,41 +195,67 @@ export default function NewYearTab({ onOpenLightbox }) {
   const isUnlocked = countdown.isNewYear || previewUnlocked;
   const wasLockedRef = useRef(!isUnlocked);
 
-  // Живой таймер до полуночи по Москве (открывает контент в 00:00:00 без перезагрузки)
+  // Точный таймер до полуночи по Москве (выравнивание по границам секунд + точный таймер полуночи + wakeup)
   useEffect(() => {
-    let intervalId = null;
+    let tickTimeoutId = null;
+    let midnightTimeoutId = null;
 
-    const stop = () => {
-      if (intervalId) {
-        clearInterval(intervalId);
-        intervalId = null;
+    const clearTimers = () => {
+      if (tickTimeoutId !== null) {
+        clearTimeout(tickTimeoutId);
+        tickTimeoutId = null;
+      }
+      if (midnightTimeoutId !== null) {
+        clearTimeout(midnightTimeoutId);
+        midnightTimeoutId = null;
       }
     };
 
-    const start = () => {
-      stop();
+    const schedule = () => {
+      clearTimers();
+      const now = Date.now();
+      const diff = NY_TARGET_MS - now;
       const next = computeCountdown();
       setCountdown(next);
-      if (!next.isNewYear && !document.hidden) {
-        intervalId = setInterval(() => {
-          const tick = computeCountdown();
-          setCountdown(tick);
-          if (tick.isNewYear) stop();
-        }, 1000);
+
+      if (diff <= 0 || document.hidden) return;
+
+      const msToNextBoundary = diff % 1000 || 1000;
+      const delay = Math.max(20, msToNextBoundary) + 12;
+      tickTimeoutId = setTimeout(schedule, delay);
+
+      if (diff < 2147483647) {
+        midnightTimeoutId = setTimeout(() => {
+          const check = computeCountdown();
+          setCountdown(check);
+          if (check.isNewYear) {
+            clearTimers();
+          } else {
+            schedule();
+          }
+        }, Math.max(0, diff) + 15);
       }
     };
 
-    start();
+    schedule();
 
     const onVisibility = () => {
-      if (document.hidden) stop();
-      else start();
+      if (document.hidden) clearTimers();
+      else schedule();
     };
+    const onWake = () => {
+      if (!document.hidden) schedule();
+    };
+
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onWake);
+    window.addEventListener('pageshow', onWake);
 
     return () => {
-      stop();
+      clearTimers();
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onWake);
+      window.removeEventListener('pageshow', onWake);
     };
   }, []);
 
@@ -411,10 +426,10 @@ export default function NewYearTab({ onOpenLightbox }) {
             >
               {/* 2. Новогоднее письмо */}
               <motion.article
-                initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 20 }}
+                initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ duration: prefersReduced ? 0.2 : 0.75, ease: [0.32, 0.72, 0, 1] }}
+                viewport={{ once: true, amount: 0.08 }}
+                transition={{ duration: prefersReduced ? 0.2 : 0.52, ease: [0.32, 0.72, 0, 1] }}
                 className="relative mt-10 overflow-hidden rounded-[28px] px-6 py-8"
                 style={{
                   background:
@@ -480,8 +495,8 @@ export default function NewYearTab({ onOpenLightbox }) {
                 <motion.div
                   initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
                   whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.3 }}
-                  transition={{ duration: prefersReduced ? 0.2 : 0.65, ease: [0.32, 0.72, 0, 1] }}
+                  viewport={{ once: true, amount: 0.08 }}
+                  transition={{ duration: prefersReduced ? 0.2 : 0.48, ease: [0.32, 0.72, 0, 1] }}
                   className="mb-5"
                 >
                   <p className="text-[11px] uppercase tracking-[0.22em] text-[#8C877E]">
@@ -496,12 +511,12 @@ export default function NewYearTab({ onOpenLightbox }) {
                   {NY_2027.decemberPhotos.items.map((photo, idx) => (
                     <motion.div
                       key={photo.id}
-                      initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 16 }}
+                      initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
                       whileInView={{ opacity: 1, y: 0 }}
-                      viewport={{ once: true, amount: 0.2 }}
+                      viewport={{ once: true, amount: 0.08 }}
                       transition={{
-                        duration: prefersReduced ? 0.2 : 0.65,
-                        delay: prefersReduced ? 0 : idx * 0.06,
+                        duration: prefersReduced ? 0.2 : 0.5,
+                        delay: prefersReduced ? 0 : idx * 0.05,
                         ease: [0.32, 0.72, 0, 1],
                       }}
                       className="liquid-glass overflow-hidden rounded-[24px] p-1.5"
@@ -537,8 +552,8 @@ export default function NewYearTab({ onOpenLightbox }) {
                 <motion.div
                   initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
                   whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.3 }}
-                  transition={{ duration: prefersReduced ? 0.2 : 0.65, ease: [0.32, 0.72, 0, 1] }}
+                  viewport={{ once: true, amount: 0.08 }}
+                  transition={{ duration: prefersReduced ? 0.2 : 0.48, ease: [0.32, 0.72, 0, 1] }}
                   className="mb-5"
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -573,10 +588,10 @@ export default function NewYearTab({ onOpenLightbox }) {
                         initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
                         whileInView={{ opacity: 1, y: 0 }}
                         whileTap={prefersReduced ? undefined : { scale: 0.98 }}
-                        viewport={{ once: true, amount: 0.25 }}
+                        viewport={{ once: true, amount: 0.08 }}
                         transition={{
-                          duration: prefersReduced ? 0.18 : 0.45,
-                          delay: prefersReduced ? 0 : idx * 0.035,
+                          duration: prefersReduced ? 0.18 : 0.48,
+                          delay: prefersReduced ? 0 : idx * 0.03,
                           ease: [0.22, 1, 0.36, 1],
                         }}
                         className={`flex min-h-[56px] w-full cursor-pointer items-center justify-between gap-3 rounded-[20px] px-4 py-3.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B85C5C] ${
@@ -647,10 +662,10 @@ export default function NewYearTab({ onOpenLightbox }) {
 
               {/* 6. Капсула времени до следующей годовщины */}
               <motion.section
-                initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 18 }}
+                initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.3 }}
-                transition={{ duration: prefersReduced ? 0.2 : 0.7, ease: [0.32, 0.72, 0, 1] }}
+                viewport={{ once: true, amount: 0.08 }}
+                transition={{ duration: prefersReduced ? 0.2 : 0.52, ease: [0.32, 0.72, 0, 1] }}
                 className="liquid-glass mt-14 rounded-[26px] px-6 py-7 text-center"
               >
                 <span

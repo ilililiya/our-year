@@ -1,6 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import {
-  AnimatePresence,
   motion,
   useReducedMotion,
   useScroll,
@@ -9,6 +8,10 @@ import {
 } from 'framer-motion';
 import { ArrowDown } from 'lucide-react';
 import { CONFIG } from '../data.js';
+import RollingDigits from './RollingDigits.jsx';
+
+const START_MS = new Date(CONFIG.startDateISO).getTime();
+const ANNIVERSARY_MS = new Date(CONFIG.anniversaryDateISO).getTime();
 
 function pluralRu(n, one, few, many) {
   const abs = Math.abs(n) % 100;
@@ -20,10 +23,8 @@ function pluralRu(n, one, few, many) {
 }
 
 function computeElapsed() {
-  const start = new Date(CONFIG.startDateISO).getTime();
-  const anniversary = new Date(CONFIG.anniversaryDateISO).getTime();
   const now = Date.now();
-  const diff = Math.max(0, now - start);
+  const diff = Math.max(0, now - START_MS);
 
   const totalSeconds = Math.floor(diff / 1000);
   const days = Math.floor(totalSeconds / 86400);
@@ -36,7 +37,7 @@ function computeElapsed() {
     hours,
     minutes,
     seconds,
-    isAnniversary: now >= anniversary,
+    isAnniversary: now >= ANNIVERSARY_MS,
   };
 }
 
@@ -45,27 +46,29 @@ const LiveTimer = memo(function LiveTimer({ prefersReduced }) {
   const timerRef = useRef(null);
 
   useEffect(() => {
-    let intervalId = null;
+    let timeoutId = null;
     let isVisibleOnScreen = true;
 
     const stopTicking = () => {
-      if (intervalId) {
-        clearInterval(intervalId);
-        intervalId = null;
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
       }
     };
 
-    const startTicking = () => {
+    const scheduleTick = () => {
       stopTicking();
+      const now = Date.now();
       setElapsed(computeElapsed());
       if (isVisibleOnScreen && !document.hidden) {
-        intervalId = setInterval(() => {
-          setElapsed(computeElapsed());
-        }, 1000);
+        const diff = Math.max(0, now - START_MS);
+        const msToNextSecond = 1000 - (diff % 1000);
+        const delay = Math.max(20, msToNextSecond) + 12;
+        timeoutId = setTimeout(scheduleTick, delay);
       }
     };
 
-    startTicking();
+    scheduleTick();
 
     let observer = null;
     if (typeof IntersectionObserver !== 'undefined' && timerRef.current) {
@@ -73,7 +76,7 @@ const LiveTimer = memo(function LiveTimer({ prefersReduced }) {
         (entries) => {
           isVisibleOnScreen = Boolean(entries[0]?.isIntersecting);
           if (isVisibleOnScreen && !document.hidden) {
-            startTicking();
+            scheduleTick();
           } else {
             stopTicking();
           }
@@ -87,15 +90,24 @@ const LiveTimer = memo(function LiveTimer({ prefersReduced }) {
       if (document.hidden) {
         stopTicking();
       } else if (isVisibleOnScreen) {
-        startTicking();
+        scheduleTick();
+      }
+    };
+    const onWake = () => {
+      if (!document.hidden && isVisibleOnScreen) {
+        scheduleTick();
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', onWake);
+    window.addEventListener('pageshow', onWake);
 
     return () => {
       stopTicking();
       observer?.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', onWake);
+      window.removeEventListener('pageshow', onWake);
     };
   }, []);
 
@@ -130,25 +142,13 @@ const LiveTimer = memo(function LiveTimer({ prefersReduced }) {
             key={cell.id}
             className="liquid-glass-float flex flex-col items-center justify-center rounded-2xl px-1.5 py-3 text-center"
           >
-            <div className="relative flex h-[24px] w-full items-center justify-center overflow-hidden">
-              {prefersReduced ? (
-                <span className="tabular-nums text-[22px] font-medium leading-none tracking-[-0.02em] text-[#F3EFE6]">
-                  {cell.value}
-                </span>
-              ) : (
-                <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.span
-                    key={cell.value}
-                    initial={{ opacity: 0, y: 7 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -7 }}
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                    className="tabular-nums block text-[22px] font-medium leading-none tracking-[-0.02em] text-[#F3EFE6]"
-                  >
-                    {cell.value}
-                  </motion.span>
-                </AnimatePresence>
-              )}
+            <div className="relative flex h-[26px] w-full items-center justify-center">
+              <RollingDigits
+                value={cell.value}
+                direction="up"
+                prefersReduced={prefersReduced}
+                className="text-[22px] font-medium leading-none tracking-[-0.02em] text-[#F3EFE6]"
+              />
             </div>
             <span className="mt-1.5 text-[11px] leading-none text-[#8C877E]">{cell.label}</span>
           </div>

@@ -400,7 +400,7 @@ export const NY_2027 = {
   targetDateISO: '2027-01-01T00:00:00+03:00',
   eyebrow: '31 декабря 2026 · Москва',
   title: '2027',
-  subtitle: 'Встречаем наш первый Новый год вместе',
+  subtitle: 'Встречаем Новый год вместе',
   countdownLabel: 'До Нового 2027 года',
   celebrationBadge: 'С Новым 2027 годом',
   celebrationSubtitle: 'Пусть он будет ещё теплее и счастливее',

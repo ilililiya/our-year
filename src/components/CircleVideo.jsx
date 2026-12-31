@@ -203,10 +203,10 @@ export default function CircleVideo({
 
   return (
     <motion.div
-      initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 20 }}
+      initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.25 }}
-      transition={{ duration: prefersReduced ? 0.2 : 0.75, ease: [0.32, 0.72, 0, 1] }}
+      viewport={{ once: true, amount: 0.08 }}
+      transition={{ duration: prefersReduced ? 0.2 : 0.54, ease: [0.32, 0.72, 0, 1] }}
       className={`${className} flex flex-col items-center px-4 text-center`}
     >
       <div className="flex items-center gap-2">
